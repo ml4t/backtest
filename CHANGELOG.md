@@ -2,6 +2,21 @@
 
 <!-- Generated from release/changelog.json. Do not edit managed entries. -->
 
+## 0.2.3 - Unreleased
+
+### Added
+
+- Apply cash-only terminal mergers on recognized declared adjusted price bases. Require terminal
+  share units and history that excludes the terminal cash payout; retain raw-price requirements
+  for all other corporate actions.
+
+## 0.2.2 - Unreleased
+
+### Fixed
+
+- Include the executed exit price in favorable and adverse excursion bounds for the realized
+  quantity on closes, partial closes and reversals.
+
 ## 0.2.1 - Unreleased
 
 ### Fixed
@@ -28,9 +43,9 @@
 - Provide optional native Nautilus and pysystemtrade comparison workflows on frozen historical
   inputs, including ETF and FX strategies, perpetual funding, and dated futures execution and
   accounting. Keep each comparison's reference build and execution assumptions explicit.
-- Apply cash-only terminal mergers on recognized declared adjusted price bases. Require terminal
-  share units and history that excludes the terminal cash payout; retain raw-price requirements
-  for all other corporate actions.
+- Offer opt-in limit slippage capping and synchronized trade-triggered opposite-quote conditional
+  fills. Preserve default limit deferral, final price bounds, partial-fill accounting and original
+  trigger provenance in saved results.
 
 ### Build and documentation
 
