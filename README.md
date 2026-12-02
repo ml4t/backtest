@@ -7,10 +7,10 @@
 
 Event-driven backtesting for quantitative strategies with configurable execution, accounting, risk, and framework-parity validation.
 
-On five real-data strategy workloads, `ml4t-backtest` reproduces VectorBT Pro, VectorBT OSS,
-Backtrader, Zipline Reloaded, and LEAN on all 17 required framework and asset pairs: identical
-fill streams at the declared field precision, and account values that round to the same cent.
-[What that audit does and does not claim](#cross-framework-validation).
+The real-strategy audit matches VectorBT Pro, VectorBT OSS, Backtrader, Zipline Reloaded,
+and LEAN across all 17 required framework and workload pairs. Fill streams match at the
+declared precision, and account value differences round to zero cents.
+[Audit protocol and results](#cross-framework-validation).
 
 ## The ML4T library ecosystem
 
@@ -157,7 +157,7 @@ They do not establish realistic strategy equivalence.
 
 ### Real-strategy audit
 
-17/17 required pairs pass; 8 pairs are declared unsupported. The audit uses five real-data strategy workloads with frozen historical market data and model-derived targets. A pass requires identical valuation timestamp coverage, complete fill streams with quantities equal at 1e-5 and prices equal at 1e-8, and account monetary values that round to the same cent. The FX workload uses the USD-quoted pairs in its frozen target stream so every required engine uses native USD valuation.
+17/17 required pairs pass; 8 pairs are declared unsupported. The audit uses five real-data strategy workloads with frozen historical market data and model-derived targets. A pass requires identical valuation timestamp coverage, complete fill streams with quantities equal at 1e-5 and prices equal at 1e-8, and account monetary value differences that round to zero cents. The FX workload uses the USD-quoted pairs in its frozen target stream so every required engine uses native USD valuation.
 
 The parity protocol disables transaction costs and position rules on both sides. It tests target sizing, order sequencing, fills, cash and margin behavior, funding where applicable, and valuation. It does not claim to reproduce each selected case-study production result with its original costs and risk overlays.
 
