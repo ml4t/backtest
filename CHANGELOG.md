@@ -2,6 +2,21 @@
 
 <!-- Generated from release/changelog.json. Do not edit managed entries. -->
 
+## 0.2.3 - Unreleased
+
+### Changed
+
+- Avoid redundant prepared-signal masking and per-row index construction in RuntimeServices.
+  Preserve exact publication timestamps, eligibility, missing observations and instrument
+  lifetimes.
+
+## 0.2.2 - Unreleased
+
+### Fixed
+
+- Include the executed exit price in favorable and adverse excursion bounds for the realized
+  quantity on closes, partial closes and reversals.
+
 ## 0.2.1 - Unreleased
 
 ### Fixed
@@ -28,6 +43,9 @@
 - Provide optional native Nautilus and pysystemtrade comparison workflows on frozen historical
   inputs, including ETF and FX strategies, perpetual funding, and dated futures execution and
   accounting. Keep each comparison's reference build and execution assumptions explicit.
+- Offer opt-in limit slippage capping and synchronized trade-triggered opposite-quote conditional
+  fills. Preserve default limit deferral, final price bounds, partial-fill accounting and original
+  trigger provenance in saved results.
 
 ### Build and documentation
 
@@ -37,12 +55,6 @@
   documentation navigation. Keep public examples qualified against the built wheel.
 - Retry transient external documentation-link failures with bounded backoff. Broken links and
   persistent service errors still fail qualification.
-
-### Changed
-
-- Avoid redundant prepared-signal masking and per-row index construction in RuntimeServices.
-  Preserve exact publication timestamps, eligibility, missing observations and instrument
-  lifetimes.
 
 ## 0.2.0 - 2026-10-22
 
