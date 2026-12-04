@@ -448,7 +448,6 @@ requires-dist = [
     { name = "ty", marker = "extra == 'all'" },
     { name = "ty", marker = "extra == 'dev'" },
     { name = "vectorbt", marker = "python_full_version < '3.15' and extra == 'comparison'", specifier = ">=0.24.0" },
-    { name = "zipline-reloaded", marker = "python_full_version < '3.15' and extra == 'comparison'", specifier = ">=2.4.0" },
 ]
 provides-extras = ["advanced", "all", "comparison", "dev", "docs", "viz"]
 
