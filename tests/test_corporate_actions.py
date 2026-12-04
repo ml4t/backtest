@@ -205,6 +205,14 @@ def test_invalid_split_is_rejected_before_strategy_or_account_mutation(ratio):
         run_actions([action(split_ratio=ratio)], [100] * 5)
 
 
+def test_raw_split_ignores_terms_for_other_action_kinds():
+    engine, result, _ = run_actions(
+        [action(split_ratio=2, quantity_ratio="unused")], [100, 100, 50, 50, 50]
+    )
+    assert engine.broker.get_position("A").quantity == 20
+    assert result.to_equity_dataframe()["equity"].to_list() == [10000] * 5
+
+
 def test_raw_action_against_adjusted_prices_is_rejected_before_execution():
     prices = pl.DataFrame({"timestamp": TIMES, "asset": ["A"] * 5, "close": [100.0] * 5})
     feed = DataFeed(
@@ -222,11 +230,7 @@ def test_raw_action_against_adjusted_prices_is_rejected_before_execution():
 
 
 def test_cash_only_merger_pays_out_on_adjusted_prices():
-    """A delisting with a known terminal value: cash per share, no new shares, on adjusted bars.
-
-    Nothing is rescaled, so the adjusted basis cannot be double counted. A stock merger, which
-    hands out new shares, is still refused on adjusted prices.
-    """
+    """Adjusted bars excluding the terminal payout can be paired with a cash-only merger."""
     prices = pl.DataFrame(
         {
             "timestamp": TIMES[:3] + TIMES[3:],
@@ -668,7 +672,8 @@ def test_own_share_dividend_rebases_only_the_account_mark_without_creating_a_fut
 
 
 @pytest.mark.parametrize(
-    "manifest", [None, {}, {"price_basis": "unknown"}, {"price_basis": "bogus"}]
+    "manifest",
+    [None, {}, {"price_basis": "unknown"}, {"price_basis": "bogus"}, {"price_basis": []}],
 )
 def test_cash_only_merger_still_requires_a_declared_supported_price_basis(manifest):
     prices = pl.DataFrame({"timestamp": TIMES, "asset": ["A"] * 5, "close": [100.0] * 5})
