@@ -323,12 +323,18 @@ jobs:
 
   build:
     name: Build Package
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     needs:
       [lint, typecheck, compatibility, security, coverage, runtime, public-parity, documentation]
     env:
       RELEASE_VERSION: ${{ inputs.release-version }}
     steps:
+      - name: Require every qualification job to pass
+        env:
+          GATE_RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$GATE_RESULTS"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0

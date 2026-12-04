@@ -16,6 +16,7 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.12"
+  UV_NO_SOURCES: "0"
   PIP_AUDIT_VERSION: "2.10.1"
   BANDIT_VERSION: "1.9.4"
 
@@ -81,7 +82,8 @@ jobs:
           if [[ "$AUDIT_MODE" == compare ]]; then
             baseline=$(mktemp -d "$RUNNER_TEMP/zipline-base.XXXXXX")
             trap 'rm -rf -- "$baseline"' EXIT
-            git archive "$BASE_SHA" pyproject.toml validation/environments/zipline/ | tar -x -C "$baseline"
+            git archive "$BASE_SHA" pyproject.toml README.md LICENSE validation/environments/zipline/ \
+              | tar -x -C "$baseline"
             (cd "$baseline" && "${export_lock[@]}" --output-file "$baseline/requirements.txt")
             if cmp -s "$baseline/requirements.txt" "$candidate"; then
               echo "The locked Zipline dependency export is unchanged." >> "$GITHUB_STEP_SUMMARY"
