@@ -55,8 +55,10 @@ jobs:
           ML4T_COMPARISON_INPROC: "1"
         run: |
           uv sync --dev --locked --extra comparison --extra viz
+          # The isolated Public Parity job runs the full Zipline scenario matrix.
           uv run --no-sync pytest -q --no-cov \
-            tests/contracts/test_cross_engine_contracts.py --junitxml=comparison-contracts.xml
+            tests/contracts/test_cross_engine_contracts.py -k 'vectorbt_oss or backtrader' \
+            --junitxml=comparison-contracts.xml
 
       - name: Retain shared comparison contracts
         if: always() && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'

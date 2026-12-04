@@ -16,6 +16,14 @@ Validation is performed per-framework in isolated, locked environments. VectorBT
 requires pandas 3 while Zipline Reloaded 3.1.1 requires pandas below 3, so a shared comparison
 environment cannot reproduce the current target set.
 
+To run Zipline comparisons from a source checkout, use
+`python validation/build_framework_env.py --framework zipline`. This installs the locked target
+in `.venv-zipline`. For standalone Zipline usage, install `zipline-reloaded` in its own environment.
+
+Backtest's package and contributor dependency audit gates normal CI and package releases. The
+isolated Zipline lock has its own strict audit on comparison changes, on a daily schedule, and
+on demand.
+
 The primary audit uses frozen market data and model-derived targets from five real-data strategy
 workloads. The scenario matrix and 250-asset workload are synthetic diagnostic and stress suites.
 

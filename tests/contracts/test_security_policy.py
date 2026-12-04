@@ -157,6 +157,7 @@ def test_ci_and_release_both_require_the_evidence_retaining_security_workflow() 
     ci_jobs = _workflow("ci.yml")["jobs"]
     release_jobs = _workflow("release.yml")["jobs"]
     security = _workflow("security.yml")
+    zipline_security = _workflow("zipline-security.yml")
 
     assert ci_jobs["security"]["uses"] == "./.github/workflows/security.yml"
     assert "security" in ci_jobs["build"]["needs"]
@@ -179,6 +180,7 @@ def test_ci_and_release_both_require_the_evidence_retaining_security_workflow() 
     assert "pip-audit==$PIP_AUDIT_VERSION" in commands
     assert "bandit==$BANDIT_VERSION" in commands
     assert "validation/check_security.py" in commands
+    assert "validation/environments/zipline" not in commands
     upload = scan["steps"][-1]
     assert upload["if"] == "always()"
     assert set(upload["with"]["path"].splitlines()) == {
@@ -187,11 +189,20 @@ def test_ci_and_release_both_require_the_evidence_retaining_security_workflow() 
         "source-security.json",
         "security-summary.json",
         "security-contributor-requirements.txt",
-        "security-zipline-requirements.txt",
         "dependency-audit-contributor.json",
-        "dependency-audit-zipline.json",
         "security-summary-contributor.json",
-        "security-summary-zipline.json",
         ".github/security-policy.toml",
         ".github/security-exceptions.toml",
     }
+
+    zipline = security["jobs"]["zipline"]
+    assert zipline["if"] == "github.event_name == 'pull_request'"
+    assert zipline["uses"] == "./.github/workflows/zipline-security.yml"
+    assert zipline["with"]["pull-request-base"] == "${{ github.event.pull_request.base.sha }}"
+    assert {"workflow_call", "schedule", "workflow_dispatch"} == set(zipline_security["on"])
+    steps = zipline_security["jobs"]["audit"]["steps"]
+    commands = "\n".join(step.get("run", "") for step in steps)
+    assert "uv export --locked --no-header --directory validation/environments/zipline" in commands
+    assert "--require-hashes --strict" in commands
+    assert "validation/check_security.py" in commands
+    assert "dependency-audit-zipline.json" in steps[-1]["with"]["path"].splitlines()

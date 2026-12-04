@@ -49,9 +49,8 @@ uv add 'ml4t-backtest[advanced]'    # Graph routing and portfolio optimization
 uv add 'ml4t-backtest[comparison]'  # Public framework-comparison dependencies
 ```
 
-The comparison extra does not include licensed VectorBT Pro or the containerized LEAN engine.
-Those validation environments require their own repository access or container runtime and are
-not part of normal library use. See the
+Zipline Reloaded uses a dedicated validation environment. The licensed VectorBT Pro and the
+containerized LEAN engine also use separate environments. See the
 [installation guide](https://www.ml4trading.io/docs/backtest/getting-started/installation/)
 for supported setup paths.
 
