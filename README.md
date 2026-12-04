@@ -49,7 +49,7 @@ uv add 'ml4t-backtest[advanced]'    # Graph routing and portfolio optimization
 uv add 'ml4t-backtest[comparison]'  # Public framework-comparison dependencies
 ```
 
-Zipline Reloaded uses a dedicated validation environment. Licensed VectorBT Pro and the
+Zipline Reloaded uses a dedicated validation environment. The licensed VectorBT Pro and the
 containerized LEAN engine also use separate environments. See the
 [installation guide](https://www.ml4trading.io/docs/backtest/getting-started/installation/)
 for supported setup paths.
