@@ -60,6 +60,25 @@ def test_warmup_history_is_visible_but_cannot_create_prestart_trades_or_accounts
         services.market.history(["TEST"], ["close"], bar_count=1)
 
 
+@pytest.mark.parametrize("entity_col", ["__ml4t_key", "__ml4t_row"])
+def test_runtime_history_accepts_custom_entity_names_without_index_collisions(entity_col):
+    services = RuntimeServices()
+    seen = []
+
+    class Read(Strategy):
+        def on_data(self, timestamp, data, context, broker):
+            seen.append(services.market.history(["TEST"], ["close"], bar_count=1)["close"][0])
+
+    Engine(
+        _instant_feed(prices_df=prices().rename({"asset": entity_col}), entity_col=entity_col),
+        Read(),
+        BacktestConfig(calendar=None),
+        runtime=services,
+    ).run()
+
+    assert seen == [100.0, 110.0, 120.0, 130.0]
+
+
 @pytest.mark.parametrize("entry_point", ["from_config", "run_backtest"])
 def test_convenience_entry_points_bind_runtime_warmup_history_and_release_it_after_run(entry_point):
     from ml4t.backtest import run_backtest

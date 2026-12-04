@@ -168,19 +168,18 @@ class MarketDataView:
         self._timestamps = timestamp_values(instants)
         values = dict(zip(instants.to_physical().to_list(), self._timestamps, strict=True))
         index = self._frame.select(
-            pl.col(self._entity_col), pl.col(self._timestamp_col).to_physical().alias("__ml4t_key")
-        ).with_row_index("__ml4t_row")
-        repeated = index.filter(
-            pl.struct(self._entity_col, "__ml4t_key").is_first_distinct().not_()
-        )
+            pl.col(self._entity_col).alias("entity"),
+            pl.col(self._timestamp_col).to_physical().alias("timestamp_key"),
+        ).with_row_index("row_number")
+        repeated = index.filter(pl.struct("entity", "timestamp_key").is_first_distinct().not_())
         if repeated.height:
             asset, key = repeated.row(0)[1:]
             raise ValueError(f"Duplicate market observation for {asset!r} at {values[key]}")
-        for part in index.partition_by(self._entity_col, maintain_order=True):
-            self._rows[part[self._entity_col][0]] = dict(
+        for part in index.partition_by("entity", maintain_order=True):
+            self._rows[part["entity"][0]] = dict(
                 zip(
-                    map(values.__getitem__, part["__ml4t_key"].to_list()),
-                    part["__ml4t_row"].to_list(),
+                    map(values.__getitem__, part["timestamp_key"].to_list()),
+                    part["row_number"].to_list(),
                     strict=True,
                 )
             )
