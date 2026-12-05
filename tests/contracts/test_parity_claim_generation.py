@@ -156,7 +156,7 @@ def test_claims_pin_every_advertised_framework_and_expose_failures(
     assert f"{len(required_real)}/{len(required_real)} required pairs pass" in claims
     assert "8 pairs are declared unsupported" in claims
     assert "identical valuation timestamp coverage" in claims
-    assert "account monetary values that round to the same cent" in claims
+    assert "account monetary value differences that round to zero cents" in claims
     assert "FX allocation (USD-quoted pairs)" in claims
     for record in large_scale["frameworks"]:
         target = record["target"]

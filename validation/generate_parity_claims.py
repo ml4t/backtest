@@ -270,7 +270,7 @@ def render_claims(
             "real-data strategy workloads with frozen historical market data and model-derived "
             "targets. A pass requires identical valuation timestamp coverage, complete fill "
             "streams with quantities equal at 1e-5 and prices equal at 1e-8, and account "
-            "monetary values that round to the same cent. "
+            "monetary value differences that round to zero cents. "
             "The FX workload uses the USD-quoted pairs in its frozen target stream so every "
             "required engine uses native USD valuation.",
             "",
