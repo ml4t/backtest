@@ -1025,6 +1025,48 @@
           "vectorbt_pro": "c1817727bbf49d1551a072717db324c3e70484eefbdc27aa84af2a093e3e4d52",
           "zipline": "c23b547767fad7a60f8bd6b0abd1d8f1c1acf99ef0faab3da8fd34621b0ec482"
         }
+      },
+      {
+        "certified_at": "2026-12-05T14:03:38.279547+00:00",
+        "correctness_evidence_generated_at": "2026-11-27T19:48:46.073083+00:00",
+        "correctness_evidence_sha256": "d8bac05b0f2bb192c0b3026645012860334d59d65d24d6eff140058e3b256057",
+        "correctness_pairs_passed": 17,
+        "dependencies": {
+          "uv.lock": "b91451451b45095c3c7d27eac86dfda60a32fb0f5910b927328a8724405c9737",
+          "validation/environments/backtrader/uv.lock": "42baf40029e1477a903ffc16acdfead583849c7c621168d1deab35190ba00086",
+          "validation/environments/lean/uv.lock": "41a4e0b09d5b018d4a7ab3e30def9d82035ddeac89466eefbcfb561ecbb0274b",
+          "validation/environments/vectorbt_oss/uv.lock": "1cb01f3f03efd65fb530ff3154b9a00bb62ef97bab296246da4c8996c9ee6987",
+          "validation/environments/vectorbt_pro/uv.lock": "ae2c4e7a5d81d9110fae547ae3c2de83308d519de3b8e23d63389e8fc2ead4b8",
+          "validation/environments/vectorbt_pro_2025_12_31/uv.lock": "4dd864448e08728a25d8929f32a92fa4481017bbd6755082f9844def5c318387",
+          "validation/environments/zipline/uv.lock": "f46e24cad189c24ba417cb225d443262a19950878035c912ed01f68a7e1f331b"
+        },
+        "dependency_graphs": {
+          "uv.lock": "8000849f940e0c1daa857d2721f855151719a48a19398fd8aeb92341e3977be5",
+          "validation/environments/backtrader/uv.lock": "22d4b24e999683432d1880c75166ff2471458e42c7543df38d29a18d31117718",
+          "validation/environments/lean/uv.lock": "170186df2e3fd0323494f1f8f1c1ea45fd6d4cf07e80e66f2a9ef18810ef0fdd",
+          "validation/environments/vectorbt_oss/uv.lock": "c4c4b97dbde29a123a609f8a578cc22723a0993ccf7d1acbb0d63c69c884d824",
+          "validation/environments/vectorbt_pro/uv.lock": "fb095ea9794cf44b086f9ce19cafe62101495c9b891d54d783e2d036a16b18d4",
+          "validation/environments/vectorbt_pro_2025_12_31/uv.lock": "2dd9e8be369624fd8ebb8655b288f8054229b739f9601cb5afea1f8af275d321",
+          "validation/environments/zipline/uv.lock": "eb70c41fdb188ee7f973ab8bfe1553c776a481f951f12e9bdb03a6b9362198e0"
+        },
+        "engine_source_sha256": "a1f305c3474812a800b09d1048af4cbaf7fba401a982d79ad30bcb3ab090daeb",
+        "measurement_sha256": "2764a504d315ca55a1bc077073c138de959be647816b651a819d4bde21dfb4e1",
+        "ml4t_commit": "c56e48bd4568705de457f878462a0669885794e4",
+        "performance_impact": "none",
+        "reason": "Filelock 4.3.3 replaces 4.2.1 in the development tooling used by pre-commit, virtualenv, and Python discovery. The default runtime requirements, all isolated comparison locks, Backtest source, timed runners, correctness evidence, and retained numeric samples are unchanged.",
+        "reviewed_correctness_sha256": "89556c947f810b1ef386588dc9158495ac176471b129224b8e88e898b2dce556",
+        "sources": {
+          "backtrader": "a456cc3bf9ed6708d239f21ed2c2495a3c19a9a8306634fee24619c2c0484459",
+          "benchmark": "64a884292709d4af1a1050f6595e3f657b2483bbcc52be3ee8ec55a6d63aa280",
+          "comparison_input": "a00bf9383c3e5561333ef0fa734745296cf9cda6fe7155ce950713c1ba2da4f9",
+          "lean_crypto": "82f1fbb6054fba25d74a4eabbc9ad4eae808caf89c00f560edefa63304da0dc4",
+          "lean_equity": "f566341d0f4103eda45280684be1b8a91f9da1a46a3a06477cba3b49674d89e8",
+          "lean_fx": "85c18eb1368bfac938fd9909eaa481de867cd864b1f6852281da8af7c2b44951",
+          "ml4t": "c8a5eb818a64a128dce41bc9827adea0a46fdab87a11f418abb19d5df8c7bff9",
+          "vectorbt_oss": "c1817727bbf49d1551a072717db324c3e70484eefbdc27aa84af2a093e3e4d52",
+          "vectorbt_pro": "c1817727bbf49d1551a072717db324c3e70484eefbdc27aa84af2a093e3e4d52",
+          "zipline": "c23b547767fad7a60f8bd6b0abd1d8f1c1acf99ef0faab3da8fd34621b0ec482"
+        }
       }
     ],
     "dependencies": {
