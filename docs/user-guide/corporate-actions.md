@@ -5,10 +5,9 @@ Use `DataFeed(corporate_actions=..., input_manifest=...)` or the same keywords o
 account, positions and pending orders. Data preparation belongs in ML4T Data;
 adjusted historical series alone do not create dividend cash or payment entitlements.
 
-This interface is part of the next-version source boundary. It is not present in
-the published 0.1.12 package or the preserved 0.1.13 release candidate. Use a wheel
-built from the source revision containing this page. The example needs only Backtest
-and its normal dependencies; Zipline and ML4T Data are not required at runtime.
+The raw-price example runs with Backtest 0.2.2 and its standard dependencies.
+The adjusted-price cash merger workflow requires a build containing the
+`cash_merger_basis` declaration described below.
 
 ## Run a split followed by a dividend
 
