@@ -17,6 +17,11 @@
 - Include the executed exit price in favorable and adverse excursion bounds for the realized
   quantity on closes, partial closes and reversals.
 
+### Build and documentation
+
+- Run Zipline Reloaded benchmarks in the dedicated locked validation environment. The published
+  comparison extra no longer installs Zipline.
+
 ## 0.2.1 - Unreleased
 
 ### Fixed
