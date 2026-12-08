@@ -126,13 +126,24 @@ Retroactive corrections require a separately declared forward event.
 Declare `input_manifest={"price_basis": "raw"}` or pass an actual ML4T Data input
 snapshot manifest with raw bar-table metadata. Adjusted or unknown bar basis is
 rejected before the strategy runs, with one exception. When every action is a
-`merger` with `quantity_ratio=0`, the ledger accepts a declared `raw`,
-`split_adjusted`, `total_return` or `adjusted` bar basis. Missing or unknown basis
-is still rejected. Cash-only mergers close the position without rescaling shares
-or prices. Declare the cash component per terminal share, in the position's
-currency. Adjusted bars must retain the security's terminal share units and
-exclude the terminal payout itself. A series that already includes those cash
-proceeds would count them twice; the ledger cannot infer that from price values.
+`merger` with `quantity_ratio=0`, the ledger can close the position without
+rescaling shares or prices. For `split_adjusted`, `total_return`, or `adjusted`
+bars, the price source must confirm the bars use terminal share units and exclude
+the terminal cash payout. Record that declaration in the flat `input_manifest` or
+in each adjusted price table's metadata in a snapshot manifest.
+
+```python
+input_manifest = {
+    "price_basis": "split_adjusted",
+    "cash_merger_basis": "terminal_shares_excluding_payout",
+}
+```
+
+Supply `cash_component` per terminal share in the position's currency. The ledger
+rejects missing or unknown price bases and adjusted prices without the declaration.
+It cannot establish these properties from prices or from a provider's generic
+adjustment label.
+
 Splits, cash/stock distributions and stock mergers still require raw prices,
 including when mixed with a cash-only merger. ML4T Data's
 `ml4t.data.adjustments.prepare_action_inputs` validates and normalizes event facts;

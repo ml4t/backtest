@@ -83,7 +83,7 @@ def _cash_conversions_only(frame: Any) -> bool:
     )
 
 
-def _raw_metadata(manifest: dict[str, Any] | None, frame: Any = None) -> None:
+def _validate_price_basis(manifest: dict[str, Any] | None, frame: Any) -> None:
     if not isinstance(manifest, dict):
         raise ValueError("Raw corporate actions require declared input_manifest price_basis")
     entries = manifest.get("content", {}).get("tables")
@@ -100,6 +100,15 @@ def _raw_metadata(manifest: dict[str, Any] | None, frame: Any = None) -> None:
         return
     supported = ("raw", "split_adjusted", "total_return", "adjusted")
     if bases and all(basis in supported for basis in bases) and _cash_conversions_only(frame):
+        if any(
+            row["price_basis"] != "raw"
+            and row.get("cash_merger_basis") != "terminal_shares_excluding_payout"
+            for row in metadata
+        ):
+            raise ValueError(
+                "Adjusted prices for cash-only mergers require input_manifest "
+                'cash_merger_basis="terminal_shares_excluding_payout"'
+            )
         return
     raise ValueError(
         "Corporate actions require raw prices; adjusted or unknown basis double counts"
@@ -127,7 +136,7 @@ class CorporateActionLedger:
         orders: OrderState,
         journal: ExecutionJournal,
     ) -> None:
-        _raw_metadata(manifest, frame)
+        _validate_price_basis(manifest, frame)
         if not isinstance(frame, pl.DataFrame):
             raise TypeError("corporate_actions must be a Polars DataFrame")
         required = {

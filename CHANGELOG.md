@@ -6,9 +6,9 @@
 
 ### Added
 
-- Apply cash-only terminal mergers on recognized declared adjusted price bases. Require terminal
-  share units and history that excludes the terminal cash payout; retain raw-price requirements
-  for all other corporate actions.
+- Apply cash-only terminal mergers on adjusted prices when the input manifest declares terminal
+  share units and excludes the terminal cash payout. Other corporate actions still require raw
+  prices.
 
 ## 0.2.2 - Unreleased
 

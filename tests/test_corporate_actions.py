@@ -254,7 +254,10 @@ def test_cash_only_merger_pays_out_on_adjusted_prices():
     feed = DataFeed(
         prices_df=prices,
         corporate_actions=pl.DataFrame([terminal]),
-        input_manifest={"price_basis": "total_return"},
+        input_manifest={
+            "price_basis": "total_return",
+            "cash_merger_basis": "terminal_shares_excluding_payout",
+        },
     )
     config = BacktestConfig(initial_cash=10000, calendar=None, commission_rate=0, slippage_rate=0)
     specs = {"A": ContractSpec("A"), "B": ContractSpec("B")}
@@ -275,7 +278,10 @@ def test_cash_only_merger_pays_out_on_adjusted_prices():
     feed = DataFeed(
         prices_df=prices,
         corporate_actions=pl.DataFrame([stock_merger]),
-        input_manifest={"price_basis": "total_return"},
+        input_manifest={
+            "price_basis": "total_return",
+            "cash_merger_basis": "terminal_shares_excluding_payout",
+        },
     )
     with pytest.raises(ValueError, match="raw"):
         Engine(feed, Buy(), config, contract_specs=specs)
@@ -692,6 +698,41 @@ def test_cash_only_merger_still_requires_a_declared_supported_price_basis(manife
     assert not started
 
 
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"price_basis": "total_return"},
+        {"price_basis": "split_adjusted", "cash_merger_basis": "includes_payout"},
+        {"price_basis": "adjusted", "cash_merger_basis": True},
+    ],
+)
+def test_adjusted_cash_merger_rejects_bars_without_terminal_share_basis(metadata):
+    prices = pl.DataFrame(
+        {
+            "timestamp": TIMES,
+            "asset": ["A"] * 3 + ["B"] * 2,
+            "close": [100.0, 100.0, 90.0, 50.0, 60.0],
+        }
+    )
+    event = action("merger", quantity_ratio=0.0, cash_component=80.0, effective_at=TIMES[3])
+
+    class Buy(Strategy):
+        def on_data(self, timestamp, data, context, broker):
+            if timestamp == TIMES[0]:
+                broker.submit_order("A", 10)
+
+    feed = DataFeed(
+        prices_df=prices, corporate_actions=pl.DataFrame([event]), input_manifest=metadata
+    )
+    with pytest.raises(ValueError, match="cash_merger_basis"):
+        Engine(
+            feed,
+            Buy(),
+            BacktestConfig(calendar=None, initial_cash=10000),
+            contract_specs={asset: ContractSpec(asset) for asset in ("A", "B")},
+        ).run()
+
+
 @pytest.mark.parametrize("basis", ["raw", "split_adjusted", "total_return"])
 @pytest.mark.parametrize("quantity", [10.0, -10.0, 2.5])
 def test_adjusted_terminal_merger_closes_once_and_removes_marked_nav(basis, quantity):
@@ -710,13 +751,14 @@ def test_adjusted_terminal_merger_closes_once_and_removes_marked_nav(basis, quan
                 broker.submit_order("A", quantity)
 
     # Duplicate identical source facts must not pay twice.
+    metadata = {"price_basis": basis}
+    if basis != "raw":
+        metadata["cash_merger_basis"] = "terminal_shares_excluding_payout"
     feed = DataFeed(
         prices_df=prices,
         corporate_actions=pl.DataFrame([terminal, terminal]),
         input_manifest={
-            "content": {
-                "tables": {"daily_bars": {"role": "daily_bars", "metadata": {"price_basis": basis}}}
-            }
+            "content": {"tables": {"daily_bars": {"role": "daily_bars", "metadata": metadata}}}
         },
     )
     engine = Engine(
@@ -773,7 +815,10 @@ def test_adjusted_terminal_exception_rejects_mixed_rescaling_or_distribution_act
             DataFeed(
                 prices_df=prices,
                 corporate_actions=pl.DataFrame(events),
-                input_manifest={"price_basis": "total_return"},
+                input_manifest={
+                    "price_basis": "total_return",
+                    "cash_merger_basis": "terminal_shares_excluding_payout",
+                },
             ),
             Cash(),
             BacktestConfig(calendar=None),
