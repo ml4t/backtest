@@ -704,6 +704,23 @@ def test_cash_only_merger_still_requires_a_declared_supported_price_basis(manife
         {"price_basis": "total_return"},
         {"price_basis": "split_adjusted", "cash_merger_basis": "includes_payout"},
         {"price_basis": "adjusted", "cash_merger_basis": True},
+        {
+            "content": {
+                "tables": {
+                    "daily": {
+                        "role": "daily_bars",
+                        "metadata": {
+                            "price_basis": "split_adjusted",
+                            "cash_merger_basis": "terminal_shares_excluding_payout",
+                        },
+                    },
+                    "minute": {
+                        "role": "minute_bars",
+                        "metadata": {"price_basis": "total_return"},
+                    },
+                }
+            }
+        },
     ],
 )
 def test_adjusted_cash_merger_rejects_bars_without_terminal_share_basis(metadata):
