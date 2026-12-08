@@ -1,18 +1,35 @@
 # ml4t-backtest
 
-[![Python 3.12-3.14](https://img.shields.io/badge/python-3.12--3.14-blue.svg)](https://www.python.org/downloads/)
+[![CI](https://github.com/ml4t/backtest/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ml4t/backtest/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/ml4t-backtest)](https://pypi.org/project/ml4t-backtest/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python](https://img.shields.io/pypi/pyversions/ml4t-backtest)](https://pypi.org/project/ml4t-backtest/)
+[![Downloads](https://static.pepy.tech/badge/ml4t-backtest/month)](https://pepy.tech/project/ml4t-backtest)
 
 Event-driven backtesting for quantitative strategies with configurable execution, accounting, risk, and framework-parity validation.
 
-## Part of the ML4T Library Ecosystem
+The real-strategy audit matches VectorBT Pro, VectorBT OSS, Backtrader, Zipline Reloaded,
+and LEAN across all 17 required framework and workload pairs. Fill streams match at the
+declared precision, and account value differences round to zero cents.
+[Audit protocol and results](#cross-framework-validation).
 
-This library is one of six interconnected libraries supporting the machine learning for trading workflow described in [Machine Learning for Trading](https://ml4trading.io):
+## The ML4T library ecosystem
 
-![ML4T Library Ecosystem](docs/images/ml4t_ecosystem_workflow_color.png)
+Six libraries cover one workflow, from raw market data to a strategy running against a
+broker. They share the data, artifact, and lifecycle contracts in
+[`ml4t-specs`](https://github.com/ml4t/specs), and they are the libraries used throughout
+[Machine Learning for Trading, 3rd Edition](https://github.com/stefan-jansen/machine-learning-for-trading).
 
-Together they cover data infrastructure, feature engineering, modeling, signal evaluation, strategy backtesting, and live deployment.
+![The six ML4T libraries arranged as one left-to-right workflow: market data, feature and label
+engineering, modeling, signal and strategy evaluation, backtesting, and live deployment](docs/images/ml4t_ecosystem_workflow_color.png)
+
+| Stage | Library | What it does |
+|---|---|---|
+| Data | [`ml4t-data`](https://github.com/ml4t/data) | Market data acquisition from 19+ providers behind one interface |
+| Signal | [`ml4t-engineer`](https://github.com/ml4t/engineer) | Features, labels, alternative bars, and leakage-safe datasets |
+| Models | [`ml4t-models`](https://github.com/ml4t/models) | Finance-native latent factors, SDFs, prediction, and portfolio learning |
+| Evaluation | [`ml4t-diagnostic`](https://github.com/ml4t/diagnostic) | Feature validation, strategy diagnostics, and the Deflated Sharpe Ratio |
+| Strategy | `ml4t-backtest` (this repository) | Event-driven backtesting with realistic execution |
+| Deployment | [`ml4t-live`](https://github.com/ml4t/live) | Live trading with broker integrations and risk checks |
 
 ## What This Library Does
 
@@ -49,9 +66,8 @@ uv add 'ml4t-backtest[advanced]'    # Graph routing and portfolio optimization
 uv add 'ml4t-backtest[comparison]'  # Public framework-comparison dependencies
 ```
 
-The comparison extra does not include licensed VectorBT Pro or the containerized LEAN engine.
-Those validation environments require their own repository access or container runtime and are
-not part of normal library use. See the
+Zipline Reloaded uses a dedicated validation environment. The licensed VectorBT Pro and the
+containerized LEAN engine also use separate environments. See the
 [installation guide](https://www.ml4trading.io/docs/backtest/getting-started/installation/)
 for supported setup paths.
 
@@ -112,188 +128,18 @@ Each `Engine` instance is single-use. Create a new instance for every independen
 
 `bar["price"]` follows `FeedSpec.price_col` when you provide one, so the same strategy works for close-based bars and quote-aware feeds.
 
-## Risk Management
+## Configuration and behavior
 
-Position-level exit rules:
+Each area has a user-guide page that goes further than this README did:
 
-```python
-from ml4t.backtest import Strategy, StopLoss, TakeProfit, TrailingStop, RuleChain
-
-class MyStrategy(Strategy):
-    def on_start(self, broker):
-        broker.set_position_rules(RuleChain([
-            StopLoss(pct=0.05),
-            TakeProfit(pct=0.15),
-            TrailingStop(pct=0.03),
-        ]))
-```
-
-Portfolio-level controls:
-
-```python
-from ml4t.backtest.risk.portfolio.limits import MaxDrawdownLimit, DailyLossLimit
-```
-
-## Framework Profiles
-
-Built-in profiles configure the behavioral semantics used by major backtesting frameworks:
-
-```python
-from ml4t.backtest import BacktestConfig
-
-# Match VectorBT behavior (same-bar close fills, fractional shares)
-config = BacktestConfig.from_preset("vectorbt")
-
-# Match Backtrader behavior (next-bar open fills, integer shares)
-config = BacktestConfig.from_preset("backtrader")
-
-# Match the documented Zipline comparison protocol (next-bar open, no default costs)
-config = BacktestConfig.from_preset("zipline")
-
-# Match the frozen LEAN daily US-equity protocol (next-session open, integer shares)
-config = BacktestConfig.from_preset("lean")
-
-# Conservative production settings (higher costs, cash buffer)
-config = BacktestConfig.from_preset("realistic")
-```
-
-Each profile sets 40+ behavioral knobs, including fill timing, execution price, share type,
-commission model, and order processing. Current exact-match evidence appears below.
-
-## Execution Modes
-
-```python
-from ml4t.backtest import ExecutionMode, StopFillMode
-
-# Same-bar fills (VectorBT style)
-config = BacktestConfig(
-    execution_mode=ExecutionMode.SAME_BAR,
-    stop_fill_mode=StopFillMode.STOP_PRICE,
-)
-
-# Next-bar fills (Backtrader style)
-config = BacktestConfig(
-    execution_mode=ExecutionMode.NEXT_BAR,
-    stop_fill_mode=StopFillMode.STOP_PRICE,
-)
-```
-
-## Quote-Aware Execution
-
-```python
-from ml4t.backtest import BacktestConfig, DataFeed
-from ml4t.backtest.config import ExecutionPrice
-
-feed = DataFeed(
-    prices_df=quotes,
-    price_col="mid_price",
-    bid_col="bid",
-    ask_col="ask",
-    bid_size_col="bid_size",
-    ask_size_col="ask_size",
-)
-
-config = BacktestConfig(
-    execution_price=ExecutionPrice.QUOTE_SIDE,
-    mark_price=ExecutionPrice.QUOTE_SIDE,
-)
-```
-
-With `QUOTE_SIDE`, buys fill at the ask and sells fill at the bid when quotes are present. `mark_price` is configured separately, so you can trade on one source and mark the book on another.
-
-Quote-aware runs also preserve the microstructure context in the result surface:
-
-- `result.to_fills_dataframe()` includes bid/ask/midpoint/spread/size context
-- `result.to_trades_dataframe()` includes nullable entry/exit quote summaries
-- `result.to_portfolio_state_dataframe()` reflects the configured mark source over time
-- `result.to_predictions_dataframe()` preserves the raw model/input surface for downstream
-  diagnostics
-
-## Reproducible Config Snapshots
-
-`BacktestConfig` is also the serializable backtest preset surface. You can keep
-input configs sparse, then persist the fully resolved config that actually ran.
-
-```python
-config = BacktestConfig.from_yaml("config/my_backtest.yaml")
-result = Engine(feed, strategy, config).run()
-
-resolved_config = result.config.to_dict()
-runtime_spec = result.to_spec_dict()
-written = result.to_parquet("results/run_001")
-```
-
-The exported result directory includes:
-
-- `config.yaml` for the replayable resolved config payload
-- `spec.yaml` for the richer runtime snapshot with library version and realized run window
-
-Use top-level `feed` in `BacktestConfig` for generic feed semantics and top-level
-`metadata` for user-defined provenance like input paths or strategy ids.
-
-## Commission and Slippage
-
-```python
-from ml4t.backtest import BacktestConfig, CommissionType
-from ml4t.backtest.config import SlippageType, SpreadConvention
-
-config = BacktestConfig(
-    commission_rate=0.001,         # 10 bps percentage
-    slippage_rate=0.0005,          # 5 bps slippage
-    stop_slippage_rate=0.001,      # Additional slippage for stop exits
-)
-
-# Or per-share (Interactive Brokers style)
-config = BacktestConfig(
-    commission_type=CommissionType.PER_SHARE,
-    commission_per_share=0.005,
-    commission_minimum=1.0,
-)
-
-# Or bar-only spread approximation in currency units
-config = BacktestConfig(
-    slippage_type=SlippageType.SPREAD,
-    slippage_spread=0.02,
-    slippage_spread_convention=SpreadConvention.FULL_SPREAD,
-)
-```
-
-## Multi-Asset Rebalancing
-
-```python
-from ml4t.backtest import Strategy, TargetWeightExecutor, RebalanceConfig
-
-class WeightStrategy(Strategy):
-    def __init__(self):
-        self.executor = TargetWeightExecutor(RebalanceConfig(
-            min_trade_value=100,    # Optional: skip tiny dollar trades
-            min_weight_change=0.01, # Optional: skip tiny weight changes
-        ))
-        self.bar_count = 0
-
-    def on_data(self, timestamp, data, context, broker):
-        self.bar_count += 1
-        if self.bar_count % 21 != 1:  # Monthly rebalance
-            return
-
-        # ML predictions → portfolio weights
-        weights = {}
-        for asset, bar in data.items():
-            signal = bar.get("signals", {}).get("prediction", 0)
-            if signal and signal > 0:
-                weights[asset] = signal
-        if weights:
-            total = sum(weights.values())
-            weights = {a: w / total for a, w in weights.items()}
-            self.executor.execute(weights, data, broker)
-```
-
-`RebalanceConfig` defaults both `min_trade_value` and `min_weight_change` to
-`0.0`, so these filters are opt-in.
-
-`BacktestConfig()` defaults to neutral costs: `commission_type=NONE` and
-`slippage_type=NONE`. Broker-specific fee models and synthetic slippage are
-opt-in.
+| Area | Page |
+|---|---|
+| Position limits, exposure caps, drawdown and kill-switch logic | [Risk management](https://ml4trading.io/docs/backtest/user-guide/risk-management/) |
+| Matching another framework's execution conventions | [Framework profiles](https://ml4trading.io/docs/backtest/user-guide/profiles/) |
+| Order types, timing, fills, and quote-aware execution | [Execution semantics](https://ml4trading.io/docs/backtest/user-guide/execution-semantics/) |
+| Config snapshots and reproducing a run | [Configuration](https://ml4trading.io/docs/backtest/user-guide/configuration/) |
+| Commission models, slippage, and market impact | [Market impact](https://ml4trading.io/docs/backtest/user-guide/market-impact/) |
+| Multi-asset rebalancing and target weights | [Rebalancing](https://ml4trading.io/docs/backtest/user-guide/rebalancing/) |
 
 ## Cross-Framework Validation
 
@@ -310,7 +156,7 @@ They do not establish realistic strategy equivalence.
 
 ### Real-strategy audit
 
-17/17 required pairs pass; 8 pairs are declared unsupported. The audit uses five real-data strategy workloads with frozen historical market data and model-derived targets. A pass requires identical valuation timestamp coverage, complete fill streams with quantities equal at 1e-5 and prices equal at 1e-8, and account monetary values that round to the same cent. The FX workload uses the USD-quoted pairs in its frozen target stream so every required engine uses native USD valuation.
+17/17 required pairs pass; 8 pairs are declared unsupported. The audit uses five real-data strategy workloads with frozen historical market data and model-derived targets. A pass requires identical valuation timestamp coverage, complete fill streams with quantities equal at 1e-5 and prices equal at 1e-8, and account monetary value differences that round to zero cents. The FX workload uses the USD-quoted pairs in its frozen target stream so every required engine uses native USD valuation.
 
 The parity protocol disables transaction costs and position rules on both sides. It tests target sizing, order sequencing, fills, cash and margin behavior, funding where applicable, and valuation. It does not claim to reproduce each selected case-study production result with its original costs and risk overlays.
 
@@ -456,13 +302,6 @@ For the optional NautilusTrader equity and pysystemtrade futures workloads, see 
 - **Quote-aware**: Optional bid/ask/mid/size caches with side-aware market fills
 - **Parquet export**: Trades, fills, equity, daily P&L, and config are serializable
 - **Type-safe**: 0 type diagnostics (ty/Astral), full type annotations
-
-## Related Libraries
-
-- **ml4t-data**: Market data acquisition and storage
-- **ml4t-engineer**: Feature engineering and technical indicators
-- **ml4t-diagnostic**: Signal evaluation and statistical validation
-- **ml4t-live**: Live trading with broker integration
 
 ## Development
 
