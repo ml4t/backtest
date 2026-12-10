@@ -4,6 +4,12 @@
 
 ## 0.2.3 - Unreleased
 
+### Changed
+
+- Avoid redundant prepared-signal masking and per-row index construction in RuntimeServices.
+  Preserve exact publication timestamps, eligibility, missing observations and instrument
+  lifetimes.
+
 ### Added
 
 - Apply cash-only terminal mergers on adjusted prices when the input manifest declares terminal
