@@ -2,6 +2,15 @@
   "legacy_start": "0.1.0b17",
   "releases": [
     {
+      "version": "0.2.3",
+      "date": "Unreleased",
+      "sections": {
+        "Changed": [
+          "Avoid redundant prepared-signal masking and per-row index construction in RuntimeServices. Preserve exact publication timestamps, eligibility, missing observations and instrument lifetimes."
+        ]
+      }
+    },
+    {
       "version": "0.2.2",
       "date": "Unreleased",
       "sections": {

@@ -2,6 +2,14 @@
 
 <!-- Generated from release/changelog.json. Do not edit managed entries. -->
 
+## 0.2.3 - Unreleased
+
+### Changed
+
+- Avoid redundant prepared-signal masking and per-row index construction in RuntimeServices.
+  Preserve exact publication timestamps, eligibility, missing observations and instrument
+  lifetimes.
+
 ## 0.2.2 - Unreleased
 
 ### Fixed
