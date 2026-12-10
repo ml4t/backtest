@@ -20,7 +20,7 @@
       "us_equities_panel": "session date"
     }
   },
-  "generated_at": "2026-12-08T17:03:19.883530+00:00",
+  "generated_at": "2026-12-08T17:18:24.817916+00:00",
   "provenance": {
     "adapters": {
       "backtrader": "a456cc3bf9ed6708d239f21ed2c2495a3c19a9a8306634fee24619c2c0484459",
@@ -131,9 +131,9 @@
     },
     "machine": "x86_64",
     "ml4t": {
-      "commit": "35f6fe8eb4fcca1822b488a1bb1c2df892bf4a8a",
+      "commit": "bd73acc37ffd66fdb4518bf3e67fc8e941aa4bca",
       "dirty": false,
-      "engine_source_sha256": "10a159e06339c25a17115f551e4199bd95b63250de504415fcf2210e31756cd3"
+      "engine_source_sha256": "69a54b08316f061f8283c7e6a3433c984c7f5882dd7e48cd72fa1524541ec083"
     },
     "platform": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
     "python": "3.12.16"
@@ -143,12 +143,12 @@
       "case_study": "etfs",
       "engine_seconds": {
         "framework": 0.36847831297200173,
-        "ml4t": 1.3788775890134275,
+        "ml4t": 0.9511441600043327,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "8d99d4a8f8b3c4452e1c55c94e9bafce34597b9a74e33ba04f297e624acaa36c",
-        "ml4t_manifest_sha256": "1fed412989f1c038b7607f3d7459c94b252b177e3eeda721d3f4a4efc6608181"
+        "ml4t_manifest_sha256": "9e831d50b0252aa267af4bd734454427b1615eef9efba87f0b85965e2b273b12"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -210,12 +210,12 @@
       "case_study": "etfs",
       "engine_seconds": {
         "framework": 0.2115370410028845,
-        "ml4t": 1.325651677994756,
+        "ml4t": 1.2097917909850366,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "6153be37323d802f577e6bc64340f6a897fd5aedd30043f3d9cfe48f490ec781",
-        "ml4t_manifest_sha256": "1a843abbc65eada890135c29aedfedd4b0012c310b7a249d171c48d1d1e81b78"
+        "ml4t_manifest_sha256": "c4abff981278888c83b1d1edabbbd93188ee01c4c504e07f825a01ced765f85f"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -277,12 +277,12 @@
       "case_study": "etfs",
       "engine_seconds": {
         "framework": 10.434919324994553,
-        "ml4t": 1.2426407879975159,
+        "ml4t": 0.7757567150110845,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "414393345b899476026c8c16768d2b8d143352a1742c8e53fc751cfc83354e36",
-        "ml4t_manifest_sha256": "f99d3773085d396ae5ae1cad36e2a54d3c5b83cbba842340c708063af315301e"
+        "ml4t_manifest_sha256": "6817f038ee19cc93c4d1134d04bb74fbf4455b7323944740078a0a27201b67ce"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -354,12 +354,12 @@
       "case_study": "etfs",
       "engine_seconds": {
         "framework": 4.016880822950043,
-        "ml4t": 1.6148776169866323,
+        "ml4t": 1.567492941976525,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "19d957f2d3c7fd46a01dd2bfb6a12cb997ff9c6529be8f23211da122d2823e85",
-        "ml4t_manifest_sha256": "3cc3edfb560e0e39af74e04967629ff5fede993cd08c8c1e6587209edf821ec5"
+        "ml4t_manifest_sha256": "fd2dbfe35b9c0a38401220d9d9b3b770651940d0b99c7c0e9135a523b28340b5"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -421,12 +421,12 @@
       "case_study": "etfs",
       "engine_seconds": {
         "framework": 2.9675082490430214,
-        "ml4t": 2.300550876010675,
+        "ml4t": 1.712601546983933,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "8bf7bdececaa75f61bdb237dd7ec9eaa3af9c3290129aa721285af4d433bfa0f",
-        "ml4t_manifest_sha256": "c5dff33da6f4501e9b0d7a719e72b49af6d5efe1bd74ac7425ea57e587bf42a8"
+        "ml4t_manifest_sha256": "51817a9539604e15613fa8c753aaac767fa1e7b6dd93ddb5d1b8a5f3204a2a03"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -516,12 +516,12 @@
       "case_study": "cme_futures",
       "engine_seconds": {
         "framework": 0.3143156259902753,
-        "ml4t": 1.7705691180017311,
+        "ml4t": 1.4560500359802973,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "29e763daa4a34f2afa237b8fbd7d2afb9912476c9700aeebea42a119e6132d4d",
-        "ml4t_manifest_sha256": "02668986d053b18ebdb871d2841def4434c26eb97be20c8126a47d740a98ea61"
+        "ml4t_manifest_sha256": "62e627548901622571e93035f3ed61b90cf73d7946ceece58f2805f3877d9c7e"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -590,12 +590,12 @@
       "case_study": "cme_futures",
       "engine_seconds": {
         "framework": 2.65922709798906,
-        "ml4t": 1.7489133310155012,
+        "ml4t": 1.0612947120098397,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "d721f43873ac4ef3b319d1166e8c497631d6ed333bac245bd8881a20e028e9cf",
-        "ml4t_manifest_sha256": "cf79d852c9833e73fd73c30aa0432645f862032818f2f31206d2c2dc417cb4c9"
+        "ml4t_manifest_sha256": "54215eb6fabe34b8c463bff7b10e9cc8a97356fa1cc05ff55cad48683bb4d5e2"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -709,12 +709,12 @@
       "case_study": "crypto_perps_funding",
       "engine_seconds": {
         "framework": 3.488534543022979,
-        "ml4t": 2.171978124009911,
+        "ml4t": 1.4189875599986408,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "3e86a3f61fa3685a472db26aeab4de2e2d28efadd38f488b3e2534cc889c4b7e",
-        "ml4t_manifest_sha256": "76eab76274565eca41f752baccfc9664fdd2d9aa1c5802ef2f3860f1f5778082"
+        "ml4t_manifest_sha256": "7ceaa422d96563772ea8fb0bb924aec6c1c0ad5613551822c3cef0753cbd6e03"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -786,12 +786,12 @@
       "case_study": "fx_pairs",
       "engine_seconds": {
         "framework": 0.42868361802538857,
-        "ml4t": 0.4524081750132609,
+        "ml4t": 0.3190741540165618,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "b469bb8d64f777daf0ebd76b041296d9d9c42ce3e7ccf28ef84d866e840b9a1e",
-        "ml4t_manifest_sha256": "2f7ab7dd1017c6bc6ecf039a4cc867fd6c91e830a4378ab18f276bfa83011901"
+        "ml4t_manifest_sha256": "655cbe62489286b932a02735e45f6abaf14c0444acc7a5c775733471245cce8c"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -853,12 +853,12 @@
       "case_study": "fx_pairs",
       "engine_seconds": {
         "framework": 0.2156169099616818,
-        "ml4t": 0.42828103600186296,
+        "ml4t": 0.4175384409900289,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "4618ea30d10c63d8da33955069ba631ba1033928bc6386f9d0c65789d8d609d7",
-        "ml4t_manifest_sha256": "a82c7507628160132320aa12e32bd857783b18b90c69c289c511666000fe8604"
+        "ml4t_manifest_sha256": "ee2e94b93f7ec04c0cc098152d7a09dfee357dd963ae54351ed5b1ed02811fc8"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -920,12 +920,12 @@
       "case_study": "fx_pairs",
       "engine_seconds": {
         "framework": 0.45311472000321373,
-        "ml4t": 0.3405790199758485,
+        "ml4t": 0.40535863998229615,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "17a68a46a990f4f5edf6f1cfe99dfae5eac6d8007d40bcc8c19ca4ee23eae50e",
-        "ml4t_manifest_sha256": "eb8c851ad0ffd1493686274ff119703c36c7aa59a3e6b63916ea5b3db6fb22ff"
+        "ml4t_manifest_sha256": "15457ccdab9385d9925b2081f4813e6b183c864dc3de8d6daf76f267b5a83e2f"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -1004,12 +1004,12 @@
       "case_study": "fx_pairs",
       "engine_seconds": {
         "framework": 1.2311582840047777,
-        "ml4t": 0.49725164999836124,
+        "ml4t": 0.4361033610184677,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "37e3a03ccfc7db4300186c8603ebb0543f428bacc112af2cadd16cc3bbf2e69a",
-        "ml4t_manifest_sha256": "9f00dbc05071d394e183d17d6edfa39935966ba2f5a7937e6dec0ef1641c4552"
+        "ml4t_manifest_sha256": "03efb05d0f72d28830b7523ebda699b630b9c28f2869d370001da676f6b902c4"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -1081,12 +1081,12 @@
       "case_study": "us_equities_panel",
       "engine_seconds": {
         "framework": 3.6552610140061006,
-        "ml4t": 100.90964586398331,
+        "ml4t": 74.93327655998291,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "09a1abd2855ef1d6e8b7bf2735a8046dbeb9e239d296910d820ab68b03a67919",
-        "ml4t_manifest_sha256": "9975cb6da5a164ab23a885df4c8b20251ce3c0e52d8c5c919109a703eb15cd89"
+        "ml4t_manifest_sha256": "56e5d95a426792a3eda307dcd43a20e4c0b05a801189f385751feaef3afeb623"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -1148,12 +1148,12 @@
       "case_study": "us_equities_panel",
       "engine_seconds": {
         "framework": 21.081122264964506,
-        "ml4t": 73.72945064000669,
+        "ml4t": 60.42295200200169,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "3c01b74f5096cb25da6de9d76ac6645265417fd206c5d4c8aba11d7e95840cc2",
-        "ml4t_manifest_sha256": "d2c1974f43e423a2dd9b9e42c5e6eeb396816d6ff5f9d629a94e82df3c3d6c66"
+        "ml4t_manifest_sha256": "48ca492617fa60c1ff5dd72b00385089efc44d278c6f426efc688a181cdd63d5"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -1215,12 +1215,12 @@
       "case_study": "us_equities_panel",
       "engine_seconds": {
         "framework": 584.6239064410329,
-        "ml4t": 83.69800569899962,
+        "ml4t": 57.22717188499519,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "b8f0cbe9ef129f5ec263ef7235dcb46fd28efc9bc293b1de5f7fa347819b9890",
-        "ml4t_manifest_sha256": "b5858fee56fe4316e13216679165e62fccca95bfa5718bc3fd0361db588f8bbe"
+        "ml4t_manifest_sha256": "fbaef77879a709068f8de3c60b303bb646231cfccc2bb217ccfb68ce84b88bf9"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -1292,12 +1292,12 @@
       "case_study": "us_equities_panel",
       "engine_seconds": {
         "framework": 112.63446856901282,
-        "ml4t": 98.12381005502539,
+        "ml4t": 64.97210748901125,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "2f48bb54c9a723e913d04ede81ab7abff1387410e908a0dcd185ab7f615c40c1",
-        "ml4t_manifest_sha256": "aa57440614e3491f38322fffd02b46c7fd392cc300ef12fad931d1f1b47856b3"
+        "ml4t_manifest_sha256": "93d7ec7de6fc9b9e64bf0d3c61fd4c103fd5a95c451ddf697e3dbd775ac2e51e"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
@@ -1359,12 +1359,12 @@
       "case_study": "us_equities_panel",
       "engine_seconds": {
         "framework": 59.3530328310444,
-        "ml4t": 115.07571842800826,
+        "ml4t": 87.91839842198533,
         "single_run_diagnostic_only": true
       },
       "evidence": {
         "framework_manifest_sha256": "c2003a1792d51fec2d22fd32181533f4bf2d59ad750c76d98d9595710a6bbe0d",
-        "ml4t_manifest_sha256": "be127590d088b3675cfed3ee68c38679037d1dddfe3666687d989c9a48fcb7d6"
+        "ml4t_manifest_sha256": "1de6d08226f0f9465d22b5a4f16d8bb068e818e5676a314f1b4f532adfcde2f2"
       },
       "excluded_surfaces": {
         "accepted_unfilled_orders": "not exposed by every native runner",
