@@ -55,7 +55,35 @@ def _number(row: dict[str, Any], key: str, *, positive: bool = False) -> float:
     return float(value)
 
 
-def _raw_metadata(manifest: dict[str, Any] | None) -> None:
+def _cash_conversions_only(frame: Any) -> bool:
+    """True when every action is a merger paid in cash alone (quantity_ratio 0).
+
+    Such an action removes a position at a stated cash amount. It rescales no price or
+    quantity. Its cash amount must use the position's terminal share units; the declared
+    adjusted history must not already contain the terminal cash payout.
+    """
+    if not isinstance(frame, pl.DataFrame) or frame.is_empty():
+        return False
+    schema = frame.schema
+    action_type = schema.get("action_kind")
+    ratio_type = schema.get("quantity_ratio")
+    if (
+        action_type is None
+        or action_type.base_type() not in (pl.String, pl.Categorical, pl.Enum)
+        or ratio_type is None
+        or not ratio_type.is_numeric()
+    ):
+        return False
+    return bool(
+        frame.select(
+            ((pl.col("action_kind") == "merger") & (pl.col("quantity_ratio") == 0))
+            .fill_null(False)
+            .all()
+        ).item()
+    )
+
+
+def _validate_price_basis(manifest: dict[str, Any] | None, frame: Any) -> None:
     if not isinstance(manifest, dict):
         raise ValueError("Raw corporate actions require declared input_manifest price_basis")
     entries = manifest.get("content", {}).get("tables")
@@ -67,10 +95,24 @@ def _raw_metadata(manifest: dict[str, Any] | None) -> None:
             for entry in entries.values()
             if entry.get("role") in {"prices", "bars", "daily_bars", "minute_bars"}
         ]
-    if not metadata or any(row.get("price_basis") != "raw" for row in metadata):
-        raise ValueError(
-            "Corporate actions require raw prices; adjusted or unknown basis double counts"
-        )
+    bases = [row.get("price_basis") for row in metadata]
+    if bases and all(basis == "raw" for basis in bases):
+        return
+    supported = ("raw", "split_adjusted", "total_return", "adjusted")
+    if bases and all(basis in supported for basis in bases) and _cash_conversions_only(frame):
+        if any(
+            row["price_basis"] != "raw"
+            and row.get("cash_merger_basis") != "terminal_shares_excluding_payout"
+            for row in metadata
+        ):
+            raise ValueError(
+                "Adjusted prices for cash-only mergers require input_manifest "
+                'cash_merger_basis="terminal_shares_excluding_payout"'
+            )
+        return
+    raise ValueError(
+        "Corporate actions require raw prices; adjusted or unknown basis double counts"
+    )
 
 
 class CorporateActionLedger:
@@ -94,7 +136,7 @@ class CorporateActionLedger:
         orders: OrderState,
         journal: ExecutionJournal,
     ) -> None:
-        _raw_metadata(manifest)
+        _validate_price_basis(manifest, frame)
         if not isinstance(frame, pl.DataFrame):
             raise TypeError("corporate_actions must be a Polars DataFrame")
         required = {

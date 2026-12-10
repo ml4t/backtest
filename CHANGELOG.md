@@ -10,6 +10,12 @@
   Preserve exact publication timestamps, eligibility, missing observations and instrument
   lifetimes.
 
+### Added
+
+- Apply cash-only terminal mergers on adjusted prices when the input manifest declares terminal
+  share units and excludes the terminal cash payout. Other corporate actions still require raw
+  prices.
+
 ## 0.2.2 - Unreleased
 
 ### Fixed

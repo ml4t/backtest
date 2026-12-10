@@ -301,3 +301,84 @@ def test_real_snapshot_consumes_all_declared_tables_without_losing_actions_or_ca
     assert (
         BacktestResult.from_parquet(tmp_path / "result").input_provenance == result.input_provenance
     )
+
+
+@pytest.mark.parametrize("declares_terminal_basis", [False, True])
+def test_snapshot_cash_merger_requires_the_price_sources_terminal_basis(
+    tmp_path, declares_terminal_basis
+):
+    storage = pytest.importorskip("ml4t.data.storage")
+    adjustments = pytest.importorskip("ml4t.data.adjustments")
+    from ml4t.backtest import ContractSpec
+
+    times = [datetime(2025, 1, 6, 21, tzinfo=UTC) + timedelta(days=i) for i in range(3)]
+    prices = pl.DataFrame(
+        {"timestamp": times, "asset": ["A", "A", "B"], "close": [100.0, 95.0, 50.0]}
+    )
+    action = pl.DataFrame(
+        {
+            "event_id": ["cash-merger"],
+            "source": ["capture"],
+            "source_record_id": ["m1"],
+            "revision_id": ["r1"],
+            "asset": ["A"],
+            "action_kind": ["merger"],
+            "available_at": [times[1]],
+            "effective_at": [times[2]],
+            "currency": ["USD"],
+            "share_basis": ["pre_event"],
+            "quantity_ratio": [0.0],
+            "cash_component": [80.0],
+        }
+    )
+    metadata = {
+        "source_revision": "cash-merger-r1",
+        "identity_namespace": "capture",
+        "units": {"close": "USD/share"},
+        "as_of": times[-1].isoformat(),
+        "price_basis": "split_adjusted",
+        "share_basis": "source",
+        "revisions": {"capture": "r1"},
+    }
+    if declares_terminal_basis:
+        metadata["cash_merger_basis"] = "terminal_shares_excluding_payout"
+    storage.export_snapshot(
+        tmp_path / "inputs",
+        {
+            "prices": storage.SnapshotTable(
+                prices,
+                role="prices",
+                metadata=metadata,
+                feed_spec=FeedSpec(
+                    time_contract_version=2, calendar=None, timestamp_semantics="event_time"
+                ),
+            ),
+            "corporate_actions": storage.SnapshotTable(
+                adjustments.prepare_action_inputs(action, calendar=None),
+                role="corporate_actions",
+                metadata=metadata,
+            ),
+        },
+        effective_config={},
+        artifacts={},
+        calendar=None,
+    )
+    feed = DataFeed.from_snapshot(tmp_path / "inputs", corporate_actions_table="corporate_actions")
+
+    class Buy(Strategy):
+        def on_data(self, timestamp, data, context, broker):
+            if timestamp == times[0]:
+                broker.submit_order("A", 10)
+
+    config = BacktestConfig(
+        calendar=None, initial_cash=10000, execution_mode=ExecutionMode.SAME_BAR
+    )
+    specs = {"A": ContractSpec("A", currency="USD")}
+    if not declares_terminal_basis:
+        with pytest.raises(ValueError, match="cash_merger_basis"):
+            Engine(feed, Buy(), config, contract_specs=specs).run()
+        return
+
+    result = Engine(feed, Buy(), config, contract_specs=specs, holdings_sampling="bar").run()
+    assert result.to_equity_dataframe()["equity"].to_list() == [10000, 9950, 9800]
+    assert result.to_portfolio_state_dataframe()["cash"].to_list() == [9000, 9000, 9800]

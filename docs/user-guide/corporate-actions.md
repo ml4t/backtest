@@ -5,10 +5,9 @@ Use `DataFeed(corporate_actions=..., input_manifest=...)` or the same keywords o
 account, positions and pending orders. Data preparation belongs in ML4T Data;
 adjusted historical series alone do not create dividend cash or payment entitlements.
 
-This interface is part of the next-version source boundary. It is not present in
-the published 0.1.12 package or the preserved 0.1.13 release candidate. Use a wheel
-built from the source revision containing this page. The example needs only Backtest
-and its normal dependencies; Zipline and ML4T Data are not required at runtime.
+The raw-price example runs with Backtest 0.2.2 and its standard dependencies.
+The adjusted-price cash merger workflow requires a build containing the
+`cash_merger_basis` declaration described below.
 
 ## Run a split followed by a dividend
 
@@ -125,7 +124,27 @@ Retroactive corrections require a separately declared forward event.
 
 Declare `input_manifest={"price_basis": "raw"}` or pass an actual ML4T Data input
 snapshot manifest with raw bar-table metadata. Adjusted or unknown bar basis is
-rejected before the strategy runs. ML4T Data's
+rejected before the strategy runs, with one exception. When every action is a
+`merger` with `quantity_ratio=0`, the ledger can close the position without
+rescaling shares or prices. For `split_adjusted`, `total_return`, or `adjusted`
+bars, the price source must confirm the bars use terminal share units and exclude
+the terminal cash payout. Record that declaration in the flat `input_manifest` or
+in each adjusted price table's metadata in a snapshot manifest.
+
+```python
+input_manifest = {
+    "price_basis": "split_adjusted",
+    "cash_merger_basis": "terminal_shares_excluding_payout",
+}
+```
+
+Supply `cash_component` per terminal share in the position's currency. The ledger
+rejects missing or unknown price bases and adjusted prices without the declaration.
+It cannot establish these properties from prices or from a provider's generic
+adjustment label.
+
+Splits, cash/stock distributions and stock mergers still require raw prices,
+including when mixed with a cash-only merger. ML4T Data's
 `ml4t.data.adjustments.prepare_action_inputs` validates and normalizes event facts;
 the caller must supply genuinely known publication, currency and missing economic
 terms. A bundle export's null publication field is not permission to invent one.
