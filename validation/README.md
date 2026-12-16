@@ -298,7 +298,7 @@ timestamps are used as replay labels; the projected quotes are not historical or
 
 ### Marketable orders against historical depth
 
-The Chimera comparison replays the first hour of the
+The displayed-depth comparison replays the first hour of the
 [Bybit XRPUSDT L2 order book](https://quote-saver.bycsi.com/orderbook/linear/XRPUSDT/2024-12-01_XRPUSDT_ob500.data.zip)
 on 2024-12-01. It compares the displayed-depth replay API with the NautilusTrader
 2.0.0rc8 L2 matcher. Download both the order book and the matching
@@ -308,7 +308,7 @@ checkout and the pinned Nautilus release. The script verifies both archive hashe
 
 ```bash
 uv run --no-project --python 3.13 --with . --with 'nautilus-trader==2.0.0rc8' \
-  python -I validation/chimera_depth_comparison.py \
+  python -I validation/displayed_depth_comparison.py \
   2024-12-01_XRPUSDT_ob500.data.zip XRPUSDT2024-12-01.csv.gz
 ```
 
