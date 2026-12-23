@@ -119,6 +119,8 @@ jobs:
   security:
     name: Security
     uses: ./.github/workflows/security.yml
+    with:
+      release: ${{ inputs.release-version != '' }}
 
   coverage:
     name: Coverage
