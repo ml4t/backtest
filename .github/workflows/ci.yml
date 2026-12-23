@@ -332,7 +332,7 @@ jobs:
   successor:
     name: Successor Integration
     needs: [classify, build]
-    if: needs.classify.outputs.docs_only == 'false' && needs.classify.outputs.successor == 'true'
+    if: ${{ !cancelled() && needs.classify.result == 'success' && needs.build.result == 'success' && needs.classify.outputs.docs_only == 'false' && needs.classify.outputs.successor == 'true' }}
     uses: ./.github/workflows/successor-integration.yml
     with:
       full: ${{ inputs.release-version != '' }}

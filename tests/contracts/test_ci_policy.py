@@ -201,7 +201,12 @@ def test_successor_uses_the_actual_ci_wheel_and_requires_the_installed_matrix() 
     successor = yaml.load(
         (workflows / "successor-integration.yml").read_text(), Loader=yaml.BaseLoader
     )
-    assert "build" in ci["jobs"]["successor"]["needs"]
+    caller = ci["jobs"]["successor"]
+    assert set(caller["needs"]) == {"classify", "build"}
+    # Actions otherwise applies success() to all ancestors, including skipped parity.
+    assert "!cancelled()" in caller["if"]
+    assert "needs.classify.result == 'success'" in caller["if"]
+    assert "needs.build.result == 'success'" in caller["if"]
     assert "wheel-artifact" in ci["jobs"]["successor"]["with"]
     jobs = successor["jobs"]
     assert jobs["prepare-wheel"]["if"] == "inputs.wheel-artifact == ''"
