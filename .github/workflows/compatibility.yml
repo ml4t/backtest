@@ -2,10 +2,21 @@ name: Compatibility
 
 on:
   workflow_call:
+    inputs:
+      focused:
+        type: boolean
+        default: false
+      platform-risk:
+        type: boolean
+        default: false
+      release-version:
+        type: string
+        default: ""
   workflow_dispatch:
 
 env:
   UV_NO_SOURCES: "1"
+  RELEASE_VERSION: ${{ inputs.release-version }}
 
 permissions:
   contents: read
@@ -17,9 +28,8 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ["3.12", "3.13", "3.14"]
+      # CI coverage runs the complete oldest-version suite on Linux.
+      matrix: ${{ fromJSON(inputs.focused && (inputs.platform-risk && '{"os":["ubuntu-latest","macos-latest","windows-latest"],"python-version":["3.14"]}' || '{"os":["ubuntu-latest"],"python-version":["3.14"]}') || '{"os":["ubuntu-latest","macos-latest","windows-latest"],"python-version":["3.12","3.13","3.14"]}') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,13 +54,27 @@ jobs:
         run: uv run --no-sync pytest tests/ -v --tb=short --no-cov -m "not benchmark"
 
       - name: Type-check for Python ${{ matrix.python-version }}
-        run: uv run --no-sync ty check --python-version ${{ matrix.python-version }}
+        if: ${{ !inputs.focused }}
+        run: uv run --no-sync ty check --python-version ${{ matrix.python-version }} src tests
 
       - name: Build the package
-        run: uv build
+        if: ${{ !inputs.focused }}
+        shell: bash
+        run: |
+          if [[ -n "$RELEASE_VERSION" ]]; then export SETUPTOOLS_SCM_PRETEND_VERSION="$RELEASE_VERSION"; fi
+          uv build
+
+      - name: Install and verify the built wheel
+        if: ${{ !inputs.focused }}
+        shell: bash
+        run: |
+          uv venv --python "${{ matrix.python-version }}" "$RUNNER_TEMP/installed"
+          uv pip install --python "$RUNNER_TEMP/installed" dist/*.whl
+          uv run --no-project --python "$RUNNER_TEMP/installed" python -I -c \
+            'import os; import ml4t.backtest as package; expected = os.getenv("RELEASE_VERSION"); assert not expected or package.__version__ == expected'
 
       - name: Validate the shared comparison extra
-        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        if: ${{ !inputs.focused && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12' }}
         env:
           ML4T_COMPARISON_INPROC: "1"
         run: |
@@ -61,7 +85,7 @@ jobs:
             --junitxml=comparison-contracts.xml
 
       - name: Retain shared comparison contracts
-        if: always() && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        if: always() && !inputs.focused && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shared-comparison-contracts
@@ -69,6 +93,7 @@ jobs:
           if-no-files-found: warn
 
   prerelease:
+    if: ${{ !inputs.focused }}
     name: Python 3.15 canary (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -120,6 +145,27 @@ jobs:
       - name: Run the non-hardware test suite
         run: uv run --no-sync pytest tests/ -v --tb=short --no-cov -m "not benchmark"
 
+      - name: Build the Python 3.15 release wheel
+        shell: bash
+        run: |
+          if [[ -n "$RELEASE_VERSION" ]]; then export SETUPTOOLS_SCM_PRETEND_VERSION="$RELEASE_VERSION"; fi
+          uv build --python 3.15
+
+      - name: Install and verify the Python 3.15 wheel
+        shell: bash
+        run: |
+          uv venv --python 3.15 "$RUNNER_TEMP/installed"
+          uv pip install --python "$RUNNER_TEMP/installed" \
+            --index https://pypi.anaconda.org/scientific-python-nightly-wheels/simple \
+            --prerelease allow --only-binary :all: "numpy>=2.6.0.dev0"
+          uv pip install --python "$RUNNER_TEMP/installed" \
+            "meson-python>=0.17.1,<1" "meson>=1.2.1,<2" wheel \
+            "Cython>3.1.0,<4" "versioneer[toml]" "ninja>=1.8.2"
+          uv pip install --python "$RUNNER_TEMP/installed" --prerelease allow \
+            --no-build-isolation-package pandas dist/*.whl
+          uv run --no-project --python "$RUNNER_TEMP/installed" python -I -c \
+            'import os; import ml4t.backtest as package; expected = os.getenv("RELEASE_VERSION"); assert not expected or package.__version__ == expected'
+
       - name: Record the Python 3.15 dependency set
         run: uv pip freeze > prerelease-versions-${{ runner.os }}.txt
 
@@ -131,6 +177,7 @@ jobs:
           if-no-files-found: error
 
   minimum:
+    if: ${{ !inputs.focused }}
     name: Minimum Dependencies (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -183,8 +230,18 @@ jobs:
     needs: [stable, prerelease, minimum]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every compatibility job
+      - name: Require every applicable compatibility job
+        env:
+          FOCUSED: ${{ inputs.focused }}
+          STABLE: ${{ needs.stable.result }}
+          PRERELEASE: ${{ needs.prerelease.result }}
+          MINIMUM: ${{ needs.minimum.result }}
         run: |
-          test "${{ needs.stable.result }}" = "success"
-          test "${{ needs.prerelease.result }}" = "success"
-          test "${{ needs.minimum.result }}" = "success"
+          test "$STABLE" = success
+          if [[ "$FOCUSED" == true ]]; then
+            test "$PRERELEASE" = skipped
+            test "$MINIMUM" = skipped
+          else
+            test "$PRERELEASE" = success
+            test "$MINIMUM" = success
+          fi

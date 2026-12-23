@@ -163,7 +163,10 @@ def test_ci_and_release_both_require_the_evidence_retaining_security_workflow() 
     assert ci_jobs["security"]["with"]["release"] == "${{ inputs.release-version != '' }}"
     assert "security" in ci_jobs["build"]["needs"]
     dependency_review = ci_jobs["dependency-review"]
-    assert dependency_review["if"] == "github.event_name == 'pull_request'"
+    assert dependency_review["if"] == (
+        "github.event_name == 'pull_request' && needs.classify.outputs.docs_only == 'false'"
+    )
+    assert "security" in ci_jobs["decision"]["needs"]
     assert any(
         "actions/dependency-review-action" in step.get("uses", "")
         for step in dependency_review["steps"]

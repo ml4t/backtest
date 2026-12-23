@@ -49,11 +49,14 @@ def test_correctness_relevant_ty_rules_are_not_globally_suppressed() -> None:
 
 
 def test_ci_checks_source_and_an_installed_wheel_consumer() -> None:
-    commands = _step_commands(_ci_jobs()["typecheck"])
+    jobs = _ci_jobs()
+    commands = _step_commands(jobs["typecheck"])
     assert "xargs uv run ty check src/ < validation/release_checks.txt" in commands
-    assert "uv build --wheel" in commands
-    assert '--with "$GITHUB_WORKSPACE"/dist/*.whl' in commands
-    assert "ty check public_api_consumer.py" in commands
+    build_commands = _step_commands(jobs["build"])
+    assert build_commands.index("uv build") < build_commands.index(
+        "ty check public_api_consumer.py"
+    )
+    assert '--with "$GITHUB_WORKSPACE"/dist/*.whl' in build_commands
     assert (_ROOT / "tests" / "typing" / "public_api_consumer.py").is_file()
 
 

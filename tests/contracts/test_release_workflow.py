@@ -200,6 +200,7 @@ def test_release_reuses_all_ci_gates_and_publishes_the_exact_candidate() -> None
 
     assert "workflow_call" in ci["on"]
     assert set(jobs["build"]["needs"]) == {
+        "classify",
         "lint",
         "typecheck",
         "compatibility",

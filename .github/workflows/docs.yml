@@ -1,21 +1,33 @@
 name: Docs
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      docs-only:
+        type: boolean
+        default: false
+      release-version:
+        description: Exact docs candidate version for a release
+        type: string
+        default: ""
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  UV_NO_SOURCES: "1"
+
 concurrency:
-  group: "docs"
-  cancel-in-progress: true
+  group: docs-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ inputs.release-version == '' }}
 
 jobs:
   build:
     name: Build Docs
     runs-on: ubuntu-latest
+    env:
+      RELEASE_VERSION: ${{ inputs.release-version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,7 +46,11 @@ jobs:
 
       - name: Record documentation identity
         run: |
-          echo "ML4T_DOCS_VERSION=$(uv run python -c 'import ml4t.backtest as package; print(package.__version__)')" >> "$GITHUB_ENV"
+          version="$RELEASE_VERSION"
+          if test -z "$version"; then
+            version="$(uv run python -c 'import ml4t.backtest as package; print(package.__version__)')"
+          fi
+          echo "ML4T_DOCS_VERSION=$version" >> "$GITHUB_ENV"
           echo "ML4T_DOCS_COMMIT=$GITHUB_SHA" >> "$GITHUB_ENV"
 
       - name: Check pinned book companion links
@@ -53,6 +69,16 @@ jobs:
           --expected-library backtest
           --expected-version "$ML4T_DOCS_VERSION"
           --expected-commit "$ML4T_DOCS_COMMIT"
+
+      - name: Check generated documentation on prose-only changes
+        if: inputs.docs-only
+        run: |
+          uv run --no-sync python validation/generate_parity_claims.py --check
+          uv run --no-sync python validation/generate_changelog.py --check
+
+      - name: Execute the documented examples on prose-only changes
+        if: inputs.docs-only
+        run: uv run --no-sync python validation/check_documentation_examples.py
 
       - name: Retain immutable documentation artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
