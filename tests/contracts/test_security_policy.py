@@ -160,9 +160,13 @@ def test_ci_and_release_both_require_the_evidence_retaining_security_workflow() 
     zipline_security = _workflow("zipline-security.yml")
 
     assert ci_jobs["security"]["uses"] == "./.github/workflows/security.yml"
+    assert ci_jobs["security"]["with"]["release"] == "${{ inputs.release-version != '' }}"
     assert "security" in ci_jobs["build"]["needs"]
     dependency_review = ci_jobs["dependency-review"]
-    assert dependency_review["if"] == "github.event_name == 'pull_request'"
+    assert dependency_review["if"] == (
+        "github.event_name == 'pull_request' && needs.classify.outputs.docs_only == 'false'"
+    )
+    assert "security" in ci_jobs["decision"]["needs"]
     assert any(
         "actions/dependency-review-action" in step.get("uses", "")
         for step in dependency_review["steps"]
@@ -177,9 +181,16 @@ def test_ci_and_release_both_require_the_evidence_retaining_security_workflow() 
     scan = security["jobs"]["scan"]
     commands = "\n".join(step.get("run", "") for step in scan["steps"])
     assert "uv export --locked --no-dev --no-emit-project" in commands
-    assert "pip-audit==$PIP_AUDIT_VERSION" in commands
+    scanner = (_ROOT / ".github" / "scripts" / "scan-dependencies.sh").read_text()
+    assert "pip-audit==$PIP_AUDIT_VERSION" in scanner
+    assert "--require-hashes --strict" in scanner
     assert "bandit==$BANDIT_VERSION" in commands
     assert "validation/check_security.py" in commands
+    assert "--scope backtest/core" in commands
+    assert "--scope backtest/contributor" in commands
+    evaluator = next(step for step in scan["steps"] if step.get("id") == "evaluator")
+    assert evaluator["with"]["repository"] == "ml4t/ecosystem"
+    assert re.fullmatch(r"[0-9a-f]{40}", evaluator["with"]["ref"])
     assert "validation/environments/zipline" not in commands
     upload = scan["steps"][-1]
     assert upload["if"] == "always()"
@@ -188,9 +199,20 @@ def test_ci_and_release_both_require_the_evidence_retaining_security_workflow() 
         "dependency-audit.json",
         "source-security.json",
         "security-summary.json",
+        "security-build.in",
+        "security-build-requirements.txt",
+        "dependency-audit-build.json",
+        "security-summary-build.json",
         "security-contributor-requirements.txt",
         "dependency-audit-contributor.json",
         "security-summary-contributor.json",
+        "security-baseline-sha.txt",
+        "security-baseline-requirements.txt",
+        "security-baseline-contributor-requirements.txt",
+        "dependency-audit-baseline.json",
+        "dependency-audit-baseline-contributor.json",
+        "dependency-audit-core-review.log",
+        "dependency-audit-contributor-review.log",
         ".github/security-policy.toml",
         ".github/security-exceptions.toml",
     }

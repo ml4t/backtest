@@ -2,6 +2,11 @@ name: Security
 
 on:
   workflow_call:
+    inputs:
+      release:
+        description: Require strict release security policy
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -27,50 +32,71 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv and Python
+        id: setup
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "latest"
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Export the locked runtime dependency set
+        id: core_export
         run: >-
           uv export --locked --no-dev --no-emit-project --no-sources
           --format requirements-txt --quiet
           --output-file security-requirements.txt
 
       - name: Export the locked contributor dependency set
+        id: contributor_export
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: >-
           uv export --locked --all-extras --all-groups --no-emit-project --no-sources
           --format requirements-txt --quiet --output-file security-contributor-requirements.txt
 
-      - name: Scan dependencies and source
+      - name: Resolve required build dependencies
+        id: build_export
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
-          set +e
-          uvx --from "pip-audit==$PIP_AUDIT_VERSION" pip-audit \
-            --requirement security-requirements.txt --require-hashes --strict \
-            --format json --output dependency-audit.json
-          dependency_status=$?
-          uvx --from "bandit==$BANDIT_VERSION" bandit \
-            -r src/ml4t/backtest --severity-level medium --confidence-level medium \
-            --format json --output source-security.json --quiet
-          source_status=$?
-          set -e
-          test "$dependency_status" -le 1
-          test "$source_status" -le 1
+          uv run --no-project --python "$PYTHON_VERSION" python -c \
+            'import tomllib; print(*tomllib.load(open("pyproject.toml", "rb"))["build-system"]["requires"], sep="\n")' > security-build.in
+          uv pip compile --python-version "$PYTHON_VERSION" --generate-hashes --no-build --no-sources \
+            --output-file security-build-requirements.txt security-build.in
+
+      - name: Scan required build dependencies
+        id: build_scan
+        if: ${{ !cancelled() && steps.build_export.outcome == 'success' }}
+        run: >-
+          bash .github/scripts/scan-dependencies.sh
+          security-build-requirements.txt dependency-audit-build.json
+
+      - name: Scan default-install dependencies
+        id: core_scan
+        if: ${{ !cancelled() && steps.core_export.outcome == 'success' }}
+        run: bash .github/scripts/scan-dependencies.sh security-requirements.txt dependency-audit.json
 
       - name: Scan contributor dependencies
-        run: |
-          set +e
-          uvx --python "${{ env.PYTHON_VERSION }}" --from "pip-audit==$PIP_AUDIT_VERSION" pip-audit \
-            --requirement security-contributor-requirements.txt --require-hashes --strict \
-            --format json --output dependency-audit-contributor.json
-          dependency_status=$?
-          set -e
-          test "$dependency_status" -le 1
+        id: contributor_scan
+        if: ${{ !cancelled() && steps.contributor_export.outcome == 'success' }}
+        run: >-
+          bash .github/scripts/scan-dependencies.sh
+          security-contributor-requirements.txt dependency-audit-contributor.json
 
-      - name: Enforce the security policy
+      - name: Scan source
+        id: source_scan
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          status=0
+          uvx --python "$PYTHON_VERSION" --from "bandit==$BANDIT_VERSION" bandit \
+            -r src/ml4t/backtest --severity-level medium --confidence-level medium \
+            --format json --output source-security.json --quiet || status=$?
+          test "$status" -le 1
+          test -s source-security.json
+
+      - name: Enforce the default-install and source security policy
+        if: ${{ !cancelled() && steps.core_scan.outcome == 'success' && steps.source_scan.outcome == 'success' }}
         run: >-
           uv run --no-project --python "${{ env.PYTHON_VERSION }}"
           python validation/check_security.py
@@ -79,7 +105,75 @@ jobs:
           --source-report source-security.json
           --summary security-summary.json
 
-      - name: Enforce contributor security policy
+      - name: Enforce the build dependency and source security policy
+        if: ${{ !cancelled() && steps.build_scan.outcome == 'success' && steps.source_scan.outcome == 'success' }}
+        run: >-
+          uv run --no-project --python "$PYTHON_VERSION" python validation/check_security.py
+          --requirements security-build-requirements.txt --dependency-report dependency-audit-build.json
+          --source-report source-security.json --summary security-summary-build.json
+
+      - name: Checkout the reviewed ecosystem evaluator
+        id: evaluator
+        if: ${{ !cancelled() && !inputs.release && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ml4t/ecosystem
+          ref: 6a956c999a4e332f0d258cb474ffa841d74cd33e
+          path: .ecosystem
+          persist-credentials: false
+
+      - name: Export the trusted baseline dependency sets
+        id: baseline_export
+        if: ${{ !cancelled() && steps.evaluator.outcome == 'success' && steps.setup.outcome == 'success' }}
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Read only dependency metadata from the event's base. Never execute base code.
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git cat-file -e "$BASE_SHA^{commit}"
+          printf '%s\n' "$BASE_SHA" > security-baseline-sha.txt
+          baseline="$RUNNER_TEMP/security-baseline"
+          mkdir -p "$baseline"
+          git show "$BASE_SHA:pyproject.toml" > "$baseline/pyproject.toml"
+          git show "$BASE_SHA:uv.lock" > "$baseline/uv.lock"
+          uv export --directory "$baseline" --locked --no-dev --no-emit-project --no-sources \
+            --format requirements-txt --quiet --output-file "$GITHUB_WORKSPACE/security-baseline-requirements.txt"
+          uv export --directory "$baseline" --locked --all-extras --all-groups --no-emit-project --no-sources \
+            --format requirements-txt --quiet --output-file "$GITHUB_WORKSPACE/security-baseline-contributor-requirements.txt"
+
+      - name: Scan baseline default-install dependencies
+        id: baseline_core_scan
+        if: ${{ !cancelled() && steps.baseline_export.outcome == 'success' }}
+        run: >-
+          bash .github/scripts/scan-dependencies.sh
+          security-baseline-requirements.txt dependency-audit-baseline.json
+
+      - name: Scan baseline contributor dependencies
+        id: baseline_contributor_scan
+        if: ${{ !cancelled() && steps.baseline_export.outcome == 'success' }}
+        run: >-
+          bash .github/scripts/scan-dependencies.sh
+          security-baseline-contributor-requirements.txt dependency-audit-baseline-contributor.json
+
+      - name: Evaluate default-install dependency changes
+        if: ${{ !cancelled() && steps.core_scan.outcome == 'success' && steps.baseline_core_scan.outcome == 'success' }}
+        shell: bash
+        run: |
+          uv run --no-project --python "$PYTHON_VERSION" python .ecosystem/scripts/dependency_audit.py \
+            --scope backtest/core --candidate dependency-audit.json \
+            --baseline dependency-audit-baseline.json 2>&1 | tee dependency-audit-core-review.log
+
+      - name: Evaluate contributor dependency changes
+        if: ${{ !cancelled() && steps.contributor_scan.outcome == 'success' && steps.baseline_contributor_scan.outcome == 'success' }}
+        shell: bash
+        run: |
+          uv run --no-project --python "$PYTHON_VERSION" python .ecosystem/scripts/dependency_audit.py \
+            --scope backtest/contributor --candidate dependency-audit-contributor.json \
+            --baseline dependency-audit-baseline-contributor.json 2>&1 | tee dependency-audit-contributor-review.log
+
+      - name: Enforce strict contributor security policy on release and manual scans
+        if: ${{ !cancelled() && (inputs.release || (github.event_name != 'pull_request' && github.event_name != 'push')) && steps.contributor_scan.outcome == 'success' && steps.source_scan.outcome == 'success' }}
         run: >-
           uv run --no-project --python "${{ env.PYTHON_VERSION }}"
           python validation/check_security.py --requirements security-contributor-requirements.txt
@@ -96,9 +190,20 @@ jobs:
             dependency-audit.json
             source-security.json
             security-summary.json
+            security-build.in
+            security-build-requirements.txt
+            dependency-audit-build.json
+            security-summary-build.json
             security-contributor-requirements.txt
             dependency-audit-contributor.json
             security-summary-contributor.json
+            security-baseline-sha.txt
+            security-baseline-requirements.txt
+            security-baseline-contributor-requirements.txt
+            dependency-audit-baseline.json
+            dependency-audit-baseline-contributor.json
+            dependency-audit-core-review.log
+            dependency-audit-contributor-review.log
             .github/security-policy.toml
             .github/security-exceptions.toml
           if-no-files-found: error

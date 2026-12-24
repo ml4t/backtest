@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import tomllib
 from itertools import product
 from pathlib import Path
@@ -26,8 +28,12 @@ def _step_commands(job: dict) -> str:
 
 def test_stable_matrix_runs_every_required_check_on_all_supported_platforms() -> None:
     stable = _workflow("compatibility.yml")["jobs"]["stable"]
-    matrix = stable["strategy"]["matrix"]
-
+    matrix_expression = stable["strategy"]["matrix"]
+    matrices = [json.loads(item) for item in re.findall(r"'(\{[^']+\})'", matrix_expression)]
+    focused_platform, focused_linux, matrix = matrices
+    assert focused_linux == {"os": ["ubuntu-latest"], "python-version": ["3.14"]}
+    assert set(focused_platform["os"]) == _OPERATING_SYSTEMS
+    assert focused_platform["python-version"] == ["3.14"]
     combinations = set(product(matrix["os"], matrix["python-version"]))
     assert combinations == set(product(_OPERATING_SYSTEMS, {"3.12", "3.13", "3.14"}))
 
@@ -38,6 +44,7 @@ def test_stable_matrix_runs_every_required_check_on_all_supported_platforms() ->
         'pytest tests/ -v --tb=short --no-cov -m "not benchmark"',
         "ty check --python-version ${{ matrix.python-version }}",
         "uv build",
+        'uv pip install --python "$RUNNER_TEMP/installed" dist/*.whl',
     ):
         assert required_command in commands
 
@@ -58,6 +65,8 @@ def test_python_315_canary_matrix_is_blocking_on_all_platforms() -> None:
     assert "--no-build-isolation-package pandas" in commands
     assert "--editable . --group test" in commands
     assert 'pytest tests/ -v --tb=short --no-cov -m "not benchmark"' in commands
+    assert "uv build --python 3.15" in commands
+    assert 'uv pip install --python "$RUNNER_TEMP/installed"' in commands
     assert any("actions/upload-artifact" in step.get("uses", "") for step in prerelease["steps"])
     assert {"stable", "prerelease"} <= set(gate["needs"])
 
