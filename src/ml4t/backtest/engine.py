@@ -757,6 +757,10 @@ class Engine:
         context: dict[str, Any],
     ) -> None:
         self._accepted_market_event_count += 1
+        # Opening fills use opening marks for buying power. At the strategy callback,
+        # position P&L must use the same configured marks as the account snapshot.
+        if self.execution_mode == ExecutionMode.NEXT_BAR:
+            self.broker.mark_account_positions()
         self.lifecycle_dispatcher.dispatch(
             LifecyclePhase.MARKET_EVENT,
             self.broker,

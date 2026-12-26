@@ -218,7 +218,17 @@ class Broker:
         effective_margin_schedule = dict(fixed_margin_schedule or {})
         effective_margin_pct_schedule = dict(margin_pct_schedule or {})
         if contract_specs:
+            currency = next(iter(contract_specs.values())).currency
             for symbol, spec in contract_specs.items():
+                if (
+                    not isinstance(currency, str)
+                    or not currency.strip()
+                    or spec.currency != currency
+                ):
+                    raise ValueError(
+                        "A single cash account requires the same declared currency for all "
+                        "contracts. Convert prices and costs to the account currency before trading."
+                    )
                 if spec.margin is not None and symbol not in effective_margin_schedule:
                     # Use spec.margin as initial margin, 50% as maintenance (industry standard)
                     effective_margin_schedule[symbol] = (spec.margin, spec.margin * 0.5)
@@ -237,8 +247,6 @@ class Broker:
                 "Set margin requirements for the contract. For historical full-notional "
                 "replay, specify accounting_method='signed_notional'."
             )
-        if futures_methods and len({spec.currency for spec in (contract_specs or {}).values()}) > 1:
-            raise ValueError("A single cash variation account requires the same declared currency")
         policy: AccountPolicy = UnifiedAccountPolicy(
             allow_short_selling=allow_short_selling,
             allow_leverage=allow_leverage,
@@ -3414,6 +3422,13 @@ class Broker:
           extreme in the watermark used from the next bar onward
         """
         self._capture_lifecycle_mutation(all_positions=True)
+        # The ordinary next-bar price mark now runs before the market callback.
+        # update_water_marks already writes that price for every observed position.
+        refresh_marks = (
+            self.execution_mode != ExecutionMode.NEXT_BAR
+            or self.mark_price != ExecutionPrice.PRICE
+            or self.account.corporate is not None
+        )
         for asset, pos in self.positions.items():
             if asset in self._current_prices:
                 # For new positions (created this bar), skip updating from entry bar's HIGH/LOW
@@ -3430,7 +3445,10 @@ class Broker:
                     use_high_for_hwm=use_extremes,
                     use_low_for_lwm=use_extremes,
                 )
-        self.mark_account_positions()
+            else:
+                refresh_marks = True
+        if refresh_marks:
+            self.mark_account_positions()
 
     def _process_orders(
         self,

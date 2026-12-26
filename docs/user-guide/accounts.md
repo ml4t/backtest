@@ -12,7 +12,29 @@ The configuration is intentionally simple: instead of switching between account
 "types", you set the policy flags directly and let the broker enforce the resulting
 buying-power rules.
 
-Run the linked accounts tutorial for complete order and portfolio-state comparisons under each policy.
+## What the cash balance represents
+
+Use one currency for initial cash, prices, fees and cash flows. The broker checks that
+all supplied `ContractSpec.currency` values agree and are nonblank. It cannot infer units
+for undeclared symbols or convert amounts from a currency label.
+
+- For stocks and ETFs, buying two shares at 100 with a fee of 2 reduces cash by 202.
+  With next-open fills and a close mark of 110, the completed bar's `on_data` callback
+  sees 20 of unrealized profit and equity has risen by 18. Short exposure has the
+  opposite sign. The proceeds policy determines how much cash is available to spend.
+- For FX, 1,000 EUR bought at 1.20 USD per EUR cost 1,200 USD before fees. USD/JPY
+  quotes yield yen amounts. A USD account needs independently converted cash flows.
+  Relabelling the instrument USD cannot perform that conversion. Separate currency
+  balances and automatic FX conversion are unsupported.
+- A long spot purchase can use a cash-priced equity proxy. This does not model
+  exchange custody or coin borrowing. For a linear perpetual, supply the contract
+  multiplier, margin terms and dated funding observations. A positive funding rate
+  of 0.1% on 10,000 of long notional costs 10.
+- For dated futures, use actual contract prices, explicit rolls and the contract
+  multiplier and margin terms. See [futures accounting](futures-accounting.md)
+  for settlement timing and the difference between collateral and cash payments.
+- A premium price series alone cannot simulate option expiry, exercise or assignment.
+  These lifecycle events are outside this account model.
 
 ## Quick Example
 
