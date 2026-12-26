@@ -750,10 +750,9 @@ analysis_net = portfolio_analysis_from_result(results_net, calendar="crypto")
 ```
 
 !!! note "Requires ml4t-diagnostic"
-    Add `ml4t-diagnostic==0.1.4` for portfolio analysis. The full HTML
-    tearsheet also requires the visualization extra:
-    `uv add 'ml4t-diagnostic[viz]==0.1.4'`. Backtest imports and runs
-    without this optional package.
+    Install `uv add 'ml4t-diagnostic[viz,backtest]'` for interactive reports.
+    Backtest runs without this optional package. For a complete workflow,
+    see [Inspect a backtest](../tutorials/diagnostic-handoff.md).
 
 ### Trade Records
 
@@ -805,7 +804,7 @@ html_saved=True fills=2
 
 #### Metrics Keys That Enable Tearsheet Sections
 
-The `metrics` dict controls which tearsheet sections render. Sections gracefully degrade when keys are missing.
+Available observations determine which sections are useful. Preserve the full run directory for later analysis. With Diagnostic versions that export `inspect_backtest`, pass the result or directory to that function to build a searchable offline library.
 
 | Section | Required Metrics Keys |
 |---------|----------------------|

@@ -1,10 +1,20 @@
 # Send a backtest to ml4t-diagnostic
 
-`ml4t-diagnostic` is an optional dependency for post-backtest analysis. This
-minimal example was originally verified with `ml4t-diagnostic==0.1.4` and an installed
-`ml4t-backtest` wheel. Install that version in an analysis environment before
-running the code. The core [result export tutorial](results-and-analysis.md)
-runs without it.
+Install `uv add 'ml4t-diagnostic[viz,backtest]'` for report generation. The core
+[result export tutorial](results-and-analysis.md) runs without it.
+
+After setting up Data, Engineer, Backtest and Diagnostic, run the offline example.
+
+```bash
+python examples/offline_migration.py migration-output --reports local-reports
+```
+
+Open the printed HTML link. Versions of Diagnostic that expose
+`inspect_backtest` also write `local-reports/index.html` for offline comparisons.
+For retained data, call `inspect_backtest(run_directory)`. Check the input
+notice and return clock before sharing. Earlier versions use
+`generate_tearsheet_from_result` and may require a network connection for charts.
+Keep the report private when it contains account data.
 
 The helper `portfolio_analysis_from_result()` reads daily returns from the
 backtest result. `calendar="crypto"` selects the crypto annualization calendar.
