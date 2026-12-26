@@ -32,6 +32,7 @@ _IMPORT = re.compile(
     r"^\s*(from\s+(ml4t\.backtest[\w.]*)\s+import\s+([^#]+)|import\s+(ml4t\.backtest[\w.]*))\s*$"
 )
 _TYPING_PREFIX = re.compile(r"\btyping\.")
+_OPTIONAL_LITERAL = re.compile(r"\bOptional\[(Literal\[[^\[\]]+\])\]")
 _ENUM_MODULES = (
     "ml4t.backtest.config",
     "ml4t.backtest.execution.schedule",
@@ -58,7 +59,7 @@ def _signature(value: object) -> str | None:
 def _canonical_type_text(value: str) -> str:
     """Remove interpreter-dependent qualification from type representations."""
     return (
-        _TYPING_PREFIX.sub("", value)
+        _OPTIONAL_LITERAL.sub(r"\1 | None", _TYPING_PREFIX.sub("", value))
         .replace("pandas.core.frame.DataFrame", "pandas.DataFrame")
         .replace("pandas.core.series.Series", "pandas.Series")
         .replace("pandas._libs.tslibs.timestamps.Timestamp", "pandas.Timestamp")

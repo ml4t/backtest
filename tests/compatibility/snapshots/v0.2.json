@@ -4905,7 +4905,7 @@
       },
       "module": "ml4t.backtest.types",
       "qualname": "ContractSpec",
-      "signature": "(symbol: str, asset_class: ml4t.backtest.types.AssetClass = <AssetClass.EQUITY: 'equity'>, multiplier: float = 1.0, tick_size: float = 0.01, margin: float | None = None, margin_pct: tuple[float, float] | None = None, currency: str = 'USD', *, accounting_method: Optional[Literal['signed_notional', 'futures_variation']] = None, settlement_policy: Literal['scheduled', 'on_mark'] = 'scheduled') -> None"
+      "signature": "(symbol: str, asset_class: ml4t.backtest.types.AssetClass = <AssetClass.EQUITY: 'equity'>, multiplier: float = 1.0, tick_size: float = 0.01, margin: float | None = None, margin_pct: tuple[float, float] | None = None, currency: str = 'USD', *, accounting_method: Literal['signed_notional', 'futures_variation'] | None = None, settlement_policy: Literal['scheduled', 'on_mark'] = 'scheduled') -> None"
     },
     "ml4t.backtest:DataFeed": {
       "kind": "class",

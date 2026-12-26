@@ -135,11 +135,7 @@ class ContractSpec:
     def __post_init__(self) -> None:
         _validated_multiplier(self.multiplier)
         self.asset_class = AssetClass(self.asset_class)
-        if self.accounting_method is None:
-            self.accounting_method = (
-                "futures_variation" if self.asset_class is AssetClass.FUTURE else "signed_notional"
-            )
-        if self.accounting_method not in {"signed_notional", "futures_variation"}:
+        if self.accounting_method not in {None, "signed_notional", "futures_variation"}:
             raise ValueError("Unknown instrument accounting_method")
         if self.settlement_policy not in {"scheduled", "on_mark"}:
             raise ValueError("settlement_policy must be scheduled or on_mark")
@@ -148,10 +144,16 @@ class ContractSpec:
             and self.asset_class is not AssetClass.FUTURE
         ):
             raise ValueError("futures_variation requires a FUTURE instrument")
-        if self.accounting_method == "futures_variation" and (
+        if self._uses_variation and (
             not isinstance(self.currency, str) or not self.currency.strip()
         ):
             raise ValueError("futures_variation requires a declared currency")
+
+    @property
+    def _uses_variation(self) -> bool:
+        if self.accounting_method is None:
+            return self.asset_class is AssetClass.FUTURE
+        return self.accounting_method == "futures_variation"
 
 
 class ExitReason(str, Enum):
@@ -354,15 +356,11 @@ class Position:
 
     @property
     def market_value(self) -> float:
-        """Current market value of the position.
-
-        For long positions: positive value (asset on balance sheet)
-        For short positions: negative value (liability on balance sheet)
-
-        Returns:
-            Market value = quantity × current_price
-        """
+        """Signed position value, limited to unpaid P&L for variation contracts."""
         price = self.current_price if self.current_price is not None else self.entry_price
+        return self._value_at(price)
+
+    def _value_at(self, price: float) -> float:
         if self.variation_basis is not None:
             return self.quantity * (price - self.variation_basis) * self.multiplier
         return self.quantity * price * self.multiplier

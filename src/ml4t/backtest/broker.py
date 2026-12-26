@@ -229,7 +229,7 @@ class Broker:
         futures_methods = {
             asset: spec.settlement_policy
             for asset, spec in (contract_specs or {}).items()
-            if spec.accounting_method == "futures_variation"
+            if spec._uses_variation
         }
         if futures_methods and not allow_leverage:
             raise ValueError(

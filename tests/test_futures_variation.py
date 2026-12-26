@@ -1,5 +1,6 @@
 """Public Engine acceptance for futures variation cash; independent dollar oracles."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import polars as pl
@@ -8,6 +9,7 @@ import pytest
 from ml4t.backtest import (
     AssetClass,
     BacktestConfig,
+    Broker,
     ContractSpec,
     DataFeed,
     Engine,
@@ -290,6 +292,12 @@ def test_explicit_settlement_transfers_pnl_once_without_changing_nav(quantity, m
     assert reads == [100000, 99998, 99998, 99998 + quantity * 500]
     assert result.to_portfolio_state_dataframe()["initial_margin_required"][-1] == 15000
     assert result.to_equity_dataframe()["equity"].to_list()[-2:] == [99998 + quantity * 500] * 2
+
+
+def test_replacing_an_unspecified_contract_with_a_future_requires_margin_account():
+    future = replace(ContractSpec("ES"), asset_class=AssetClass.FUTURE, multiplier=50)
+    with pytest.raises(ValueError, match="margin-enabled account"):
+        Broker(contract_specs={"ES": future})
 
 
 def test_explicit_signed_notional_replays_historical_futures_cash():

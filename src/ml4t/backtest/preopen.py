@@ -793,12 +793,7 @@ class PreOpenTargetManager:
                 )
             open_prices[target.asset] = price
 
-        equity = self.account.cash
-        for asset, position in self.account.positions.items():
-            mark_price = self.market.opens.get(asset)
-            if mark_price is None:
-                mark_price = self.market.last_prices.get(asset, position.entry_price)
-            equity += position.quantity * mark_price * position.multiplier
+        equity = self.broker._portfolio_ledger.get_account_value(at_open=True)
         desired: dict[str, float] = {}
         raw_desired: dict[str, float] = {}
         effective_cash_buffer = max(intent.cash_buffer, self.broker.cash_buffer_pct)
