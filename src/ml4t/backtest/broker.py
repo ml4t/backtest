@@ -1362,6 +1362,7 @@ class Broker:
             lifecycle_version,
             account=self.account,
             market=self._market_state,
+            ledger=self._portfolio_ledger,
             calendar=calendar,
             timezone=timezone,
             session_start_time=session_start_time,
