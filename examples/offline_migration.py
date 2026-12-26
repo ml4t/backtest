@@ -26,7 +26,33 @@ from ml4t.backtest import (
 from ml4t.backtest.config import CommissionType, ExecutionMode, ExecutionPrice
 
 
-def run(output: Path, *, lazy: bool = False) -> dict[str, Any]:
+def write_report(result: BacktestResult, directory: Path) -> Path:
+    """Use the installed Diagnostic inspection API, with the released bridge as fallback."""
+    import ml4t.diagnostic as diagnostic
+
+    inspect = getattr(diagnostic, "inspect_backtest", None)
+    if inspect is not None:
+        return inspect(
+            result,
+            output_dir=directory,
+            title="Offline migration",
+            calendar=None,
+            periods_per_year=252,
+        )
+    from ml4t.diagnostic.integration import generate_tearsheet_from_result
+
+    destination = directory.resolve() / "offline-migration.html"
+    generate_tearsheet_from_result(
+        result,
+        output_path=destination,
+        title="Offline migration",
+        calendar=None,
+        periods_per_year=252,
+    )
+    return destination
+
+
+def run(output: Path, *, lazy: bool = False, reports: Path | None = None) -> dict[str, Any]:
     from ml4t.data.adjustments import prepare_adjusted_history
     from ml4t.data.storage import SnapshotTable, export_snapshot, read_snapshot
     from ml4t.diagnostic.integration import portfolio_analysis_from_result
@@ -241,6 +267,11 @@ def run(output: Path, *, lazy: bool = False) -> dict[str, Any]:
     (output / "workflow.json").write_text(
         json.dumps(report, indent=2, default=str, allow_nan=False) + "\n"
     )
+    if reports is not None:
+        destination = write_report(restored, reports)
+        if not destination.is_file() or not destination.stat().st_size:
+            raise RuntimeError(f"No Diagnostic report at {destination}")
+        print(destination.as_uri())
     return report
 
 
@@ -248,8 +279,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--lazy", action="store_true")
+    parser.add_argument("--reports", type=Path, help="Write a local Diagnostic HTML report")
     args = parser.parse_args()
-    report = run(args.output, lazy=args.lazy)
+    report = run(args.output, lazy=args.lazy, reports=args.reports)
     print(
         f"observations={len(report['accounts'])} fills={len(report['fills'])} total_return={report['total_return']:.6f}"
     )

@@ -16,6 +16,13 @@ Prefer exports from `ml4t.backtest` for user-facing code. `Engine` coordinates t
 controls execution assumptions. `BacktestResult` contains portfolio, order, trade, and diagnostic
 outputs.
 
+## Report handoff
+
+For substantive backtest analysis, provide a working HTML report link. Use Diagnostic's
+`inspect_backtest(result)` where available, or the [released bridge](docs/user-guide/results.md).
+Open the report, check its period scale, return and drawdown against the account, and identify
+any missing inputs. Keep private run data and generated reports out of Git.
+
 ## Source map
 
 | Path | Responsibility |
