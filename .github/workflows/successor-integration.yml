@@ -16,6 +16,10 @@ on:
         description: The exact distribution artifact from the calling CI run
         type: string
         default: ""
+      wheel-sha256:
+        description: SHA-256 of the wheel verified by the calling build
+        type: string
+        required: true
   schedule:
     - cron: "23 7 * * 4"
   workflow_dispatch:
@@ -75,12 +79,32 @@ jobs:
         with:
           name: ${{ inputs.wheel-artifact || format('successor-wheel-{0}', github.sha) }}
           path: wheelhouse
-      - name: Install immutable producer and analysis sources
+      - name: Verify the downloaded wheel
+        id: wheel
+        shell: python
+        env:
+          EXPECTED_SHA256: ${{ inputs.wheel-sha256 }}
+          CALLER_ARTIFACT: ${{ inputs.wheel-artifact }}
         run: |
-          wheel="$(python -c 'from pathlib import Path; wheels = list(Path("wheelhouse").rglob("*.whl")); assert len(wheels) == 1; print(wheels[0].as_posix())')"
+          import hashlib, os
+          from pathlib import Path
+
+          wheel, = Path("wheelhouse").rglob("*.whl")
+          with wheel.open("rb") as stream:
+              digest = hashlib.file_digest(stream, "sha256").hexdigest()
+          print(f"{digest}  {wheel}")
+          if os.environ["CALLER_ARTIFACT"] and digest != os.environ["EXPECTED_SHA256"]:
+              raise SystemExit("Downloaded wheel does not match the verified build")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"path={wheel.as_posix()}", file=output)
+
+      - name: Install immutable producer and analysis sources
+        env:
+          WHEEL: ${{ steps.wheel.outputs.path }}
+        run: |
           uv venv --python "${{ matrix.python }}" "$RUNNER_TEMP/consumer"
           uv pip install --python "$RUNNER_TEMP/consumer" \
-            "$wheel" pytest hypothesis -r validation/successor-integration-requirements.txt
+            "$WHEEL" pytest hypothesis -r validation/successor-integration-requirements.txt
           uv pip check --python "$RUNNER_TEMP/consumer"
           uv run --no-project --python "$RUNNER_TEMP/consumer" python -I -c \
             'import os; import ml4t.backtest as package; expected = os.getenv("RELEASE_VERSION"); assert not expected or package.__version__ == expected'
