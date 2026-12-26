@@ -90,7 +90,7 @@ def test_original_future_fee_parameters_preserve_partial_order_minimum_exchange_
     )
     assert result.to_fills_dataframe()["quantity"].to_list() == [1.0] * 6
     assert result.to_portfolio_state_dataframe()["cash"][-1] == (
-        84690.0 if method == "per_contract" else 84696.0
+        99690.0 if method == "per_contract" else 99696.0
     )
 
 
@@ -114,7 +114,7 @@ def test_future_contract_multiplier_is_used_for_value_orders_instead_of_equity_q
         feed=_feed(), assets=[future], initialize=initialize, handle_data=handle
     ).attrs["backtest_result"]
     assert result.to_fills_dataframe()["quantity"].to_list() == [1.0]
-    assert result.to_portfolio_state_dataframe()["cash"][-1] == 95000.0
+    assert result.to_portfolio_state_dataframe()["cash"][-1] == 100000.0
 
 
 def test_conflicting_declared_future_spec_fails_before_initialize_or_account_mutation():

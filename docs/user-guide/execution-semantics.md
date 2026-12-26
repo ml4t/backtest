@@ -577,13 +577,14 @@ class Buy(Strategy):
             broker.submit_order("ES", 3)
 
 result = Engine(DataFeed(prices_df=prices), Buy(),
-                BacktestConfig(calendar=None, initial_cash=100000), commission_model=fees,
+                BacktestConfig(calendar=None, initial_cash=100000, allow_leverage=True), commission_model=fees,
                 execution_limits=VolumeParticipationLimit(.5),
                 contract_specs={"ES": ContractSpec("ES", AssetClass.FUTURE, multiplier=50.)}).run()
 fills = result.to_fills_dataframe()
 assert fills.filter(pl.col("asset") == "ES")["commission"].to_list() == [8., 0., 1.]
 assert fills.filter(pl.col("asset") == "A")["commission"].to_list() == [1., 0., 0.]
 assert result.to_equity_dataframe()["equity"][-1] == 99990.
+assert result.to_portfolio_state_dataframe()["cash"][-1] == 99690.
 print("Per-asset fees retain committed partial fills and contract units.")
 ```
 
@@ -592,10 +593,8 @@ the third fill. A multiplier of 50 does not multiply those unit fees. The
 published Zipline Reloaded 3.2.0 mixed-asset fixture checks this sequence and
 the fixed futures trade fee against its actual engine, with an explicit
 one-unit-per-bar caller slippage model. It does not establish default futures
-slippage or settlement behavior. Native signed-notional cash remains unchanged;
-the example's final cash is 84690, whereas Zipline's variation-cash account
-reports 99690 with the same NAV. An explicit variation-cash account method
-remains separate work.
+slippage or settlement behavior. The three shares cost 300 and fees total 10.
+Final cash is 99690. The futures price stays flat.
 
 A supplied Python model is not reconstructed from `BacktestConfig` serialization.
 Retain its parameters with the run inputs and supply it again when rerunning a
@@ -636,7 +635,7 @@ class Buy(Strategy):
             broker.submit_order("ES", 3)
 
 result = Engine(DataFeed(prices_df=prices), Buy(), BacktestConfig(
-    calendar=None, execution_mode=ExecutionMode.NEXT_BAR,
+    calendar=None, execution_mode=ExecutionMode.NEXT_BAR, allow_leverage=True,
     next_bar_execution_price=ExecutionPrice.CLOSE),
     slippage_model=AssetSlippage({"ES": FixedSlippage(.5)},
         default=PercentageSlippage(.01), price_sources={"ES": ExecutionPrice.MID}),
@@ -646,7 +645,7 @@ result = Engine(DataFeed(prices_df=prices), Buy(), BacktestConfig(
 fills = result.to_fills_dataframe()
 assert fills.filter(pl.col("asset") == "A")["price"].to_list() == [101., 101.]
 assert fills.filter(pl.col("asset") == "ES")["price"].to_list() == [110.5] * 3
-assert result.to_portfolio_state_dataframe()["cash"][-1] == 83122.
+assert result.to_portfolio_state_dataframe()["cash"][-1] == 99697.
 assert result.to_equity_dataframe()["equity"][-1] == 98422.
 print("Distinct asset execution bases, costs and volume caps verified.")
 ```
@@ -654,8 +653,8 @@ print("Distinct asset execution bases, costs and volume caps verified.")
 The futures fills use the observed high/low midpoint 110 plus a 0.5 adverse
 cost; the equity uses close 100 plus 1%. These deliberately different sources
 are recorded on the fills. The future is marked at 100 with multiplier 50,
-so its marked loss includes the 10.5-point difference. This example selects
-native signed-notional accounting and does not claim a variation-cash result.
+so its marked loss includes the 10.5-point difference. The unpaid loss reduces
+equity by 1575. Only the three shares at 101 reduce cash.
 Retain supplied model parameters alongside the inputs when rerunning; Python
 model objects are not reconstructed by `BacktestConfig` serialization.
 

@@ -1457,7 +1457,7 @@ def test_largest_remainder_allocation_accounts_for_contract_multipliers() -> Non
     engine = Engine(
         DataFeed(prices_df=prices()),
         InitialTargetStrategy(target_intent()),
-        BacktestConfig(initial_cash=300_000.0),
+        BacktestConfig(initial_cash=300_000.0, allow_leverage=True),
         contract_specs=specs,
     )
     rounded = {"ES": 1.0, "NQ": 1.0}

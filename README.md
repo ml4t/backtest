@@ -148,6 +148,10 @@ perpetual-funding, FX, and US equity-panel case studies. Profiles configure fram
 execution behavior, and only genuinely supported framework and asset combinations are required.
 The real-strategy gate covers 17 required pairs and records eight unsupported pairs separately.
 
+The frozen CME comparisons use the historical signed-notional profile for fills
+and equity. They do not test settlement cash. See [futures accounting](https://ml4trading.io/docs/backtest/user-guide/futures-accounting/)
+for the variation ledger and its cash checks.
+
 The scenario matrix and 250-asset workload remain useful synthetic diagnostic and stress tests.
 They do not establish realistic strategy equivalence.
 

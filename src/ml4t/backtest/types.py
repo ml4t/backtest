@@ -127,13 +127,18 @@ class ContractSpec:
     margin: float | None = None  # Initial margin per contract (overrides account default)
     margin_pct: tuple[float, float] | None = None  # (initial, maintenance) fractions of notional
     currency: str = "USD"
-    accounting_method: Literal["signed_notional", "futures_variation"] = field(
-        default="signed_notional", kw_only=True
+    accounting_method: Literal["signed_notional", "futures_variation"] | None = field(
+        default=None, kw_only=True
     )
     settlement_policy: Literal["scheduled", "on_mark"] = field(default="scheduled", kw_only=True)
 
     def __post_init__(self) -> None:
         _validated_multiplier(self.multiplier)
+        self.asset_class = AssetClass(self.asset_class)
+        if self.accounting_method is None:
+            self.accounting_method = (
+                "futures_variation" if self.asset_class is AssetClass.FUTURE else "signed_notional"
+            )
         if self.accounting_method not in {"signed_notional", "futures_variation"}:
             raise ValueError("Unknown instrument accounting_method")
         if self.settlement_policy not in {"scheduled", "on_mark"}:

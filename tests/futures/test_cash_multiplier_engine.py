@@ -40,7 +40,11 @@ def _run_orders(price: float, count: int, **cash_settings):
             reject_on_insufficient_cash=True,
             **cash_settings,
         ),
-        contract_specs={"ES": ContractSpec("ES", AssetClass.FUTURE, multiplier=50.0)},
+        contract_specs={
+            "ES": ContractSpec(
+                "ES", AssetClass.FUTURE, multiplier=50.0, accounting_method="signed_notional"
+            )
+        },
     ).run()
     assert all(order is not None for order in strategy.orders)
     return [order.status.value for order in strategy.orders], len(result.fills)

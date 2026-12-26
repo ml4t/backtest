@@ -703,3 +703,50 @@ def test_qualification_resolver_permission_preserves_unchanged_measured_dependen
         "performance-impact review" in failure
         for failure in benchmark.report_failures(report, correctness)
     )
+
+
+def test_frozen_cme_replay_preserves_principal_cash_for_the_measured_profile(tmp_path):
+    from ml4t.backtest import BacktestConfig, Strategy, run_backtest
+    from ml4t.backtest.config import CommissionType
+
+    class Buy(Strategy):
+        def on_data(self, timestamp, data, context, broker):
+            if timestamp.day == 3:
+                broker.submit_order("ES", 1)
+
+    path = tmp_path / "contracts.json"
+    path.write_text(
+        json.dumps(
+            {
+                "ES": {
+                    "asset_class": "future",
+                    "multiplier": 50,
+                    "tick_size": 0.25,
+                    "margin": 15000,
+                    "margin_pct": None,
+                    "currency": "USD",
+                }
+            }
+        )
+    )
+    prices = pl.DataFrame(
+        {
+            "timestamp": [datetime(2025, 3, day) for day in (3, 4)],
+            "asset": ["ES", "ES"],
+            "close": [4000.0, 4000.0],
+        }
+    )
+    result = run_backtest(
+        prices,
+        Buy(),
+        config=BacktestConfig(
+            calendar=None,
+            initial_cash=100000,
+            allow_leverage=True,
+            commission_type=CommissionType.PER_TRADE,
+            commission_per_trade=2,
+            slippage_rate=0,
+        ),
+        contract_specs=_load_runner()._contract_specs(path),
+    )
+    assert result.to_portfolio_state_dataframe()["cash"][-1] == -100002

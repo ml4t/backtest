@@ -63,7 +63,11 @@ def test_mixed_models_preserve_distinct_fill_basis_caps_cash_and_marked_nav(entr
             {"ES": SharedVolumeParticipationLimit(0.25)},
             default=SharedVolumeParticipationLimit(0.5),
         ),
-        "contract_specs": {"ES": ContractSpec("ES", AssetClass.FUTURE, multiplier=50.0)},
+        "contract_specs": {
+            "ES": ContractSpec(
+                "ES", AssetClass.FUTURE, multiplier=50.0, accounting_method="signed_notional"
+            )
+        },
     }
     result = (
         run_backtest(_prices(), Submit(), config=config, **kwargs)
@@ -339,11 +343,18 @@ def test_partial_fills_preserve_declared_units_without_requesting_new_contract_s
                 self.margin,
                 self.margin_pct,
                 self.currency,
+                accounting_method=self.accounting_method,
             )
             memo[id(self)] = result
             return result
 
-    contract = ProviderContract("ES", AssetClass.FUTURE, multiplier=50.0, currency="USD")
+    contract = ProviderContract(
+        "ES",
+        AssetClass.FUTURE,
+        multiplier=50.0,
+        currency="USD",
+        accounting_method="signed_notional",
+    )
 
     class Submit(Strategy):
         def on_data(self, timestamp, data, context, broker):

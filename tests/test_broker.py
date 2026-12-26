@@ -3533,6 +3533,7 @@ class TestBugFix2MultiplierInTargeting:
             initial_cash=100000.0,
             commission_model=NoCommission(),
             slippage_model=NoSlippage(),
+            allow_leverage=True,
             contract_specs={"ES": ContractSpec("ES", AssetClass.FUTURE, multiplier=50.0)},
         )
 
@@ -3562,6 +3563,7 @@ class TestBugFix2MultiplierInTargeting:
             initial_cash=250000.0,  # $250k cash
             commission_model=NoCommission(),
             slippage_model=NoSlippage(),
+            allow_leverage=True,
             contract_specs={"ES": ContractSpec("ES", AssetClass.FUTURE, multiplier=50.0)},
         )
 
@@ -3592,6 +3594,7 @@ class TestBugFix2MultiplierInTargeting:
             initial_cash=500000.0,  # $500k cash
             commission_model=NoCommission(),
             slippage_model=NoSlippage(),
+            allow_leverage=True,
             contract_specs={"ES": ContractSpec("ES", AssetClass.FUTURE, multiplier=50.0)},
         )
 

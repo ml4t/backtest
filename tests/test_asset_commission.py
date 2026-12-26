@@ -62,7 +62,11 @@ def test_mixed_asset_fees_charge_exchange_once_and_do_not_multiply_per_contract_
     kwargs = {
         "commission_model": _model(method),
         "execution_limits": VolumeParticipationLimit(0.5),
-        "contract_specs": {"ES": ContractSpec("ES", AssetClass.FUTURE, multiplier=50.0)},
+        "contract_specs": {
+            "ES": ContractSpec(
+                "ES", AssetClass.FUTURE, multiplier=50.0, accounting_method="signed_notional"
+            )
+        },
     }
     if entry == "run_backtest":
         result = run_backtest(_prices(), Buy(), config=config, **kwargs)

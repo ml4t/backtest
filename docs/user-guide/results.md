@@ -417,11 +417,11 @@ means the last finite reference price; unusable current quotes stay unavailable
 for execution and do not replace that mark. A valid zero mark remains zero. These are observed
 simulator positions, including open lots,
 not positions reconstructed from closed trades. Currency is null when no contract
-specification declares it. The current signed-notional ledger reports identical
-notional and liquidation values; another account method must define them separately.
-`result.account_method` and the artifact manifest explicitly declare
-`"signed_notional"` for current Engine runs. Legacy artifacts without a declaration
-report an unknown method; margin settings alone do not imply variation cash.
+specification declares it. For signed-notional positions, liquidation value equals
+signed notional. For variation positions, it equals unsettled P&L.
+`result.account_method` and the artifact manifest declare `"per_instrument"` for
+accounts with variation instruments and `"signed_notional"` otherwise. Legacy
+artifacts without a declaration report an unknown method.
 
 Account rows retain every accepted bar, including a completely flat portfolio.
 Join on `observation_id` to distinguish a complete all-cash observation from a

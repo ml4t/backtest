@@ -188,6 +188,8 @@ def _contract_specs(path: Path) -> dict[str, ContractSpec] | None:
                 else (float(item["margin_pct"][0]), float(item["margin_pct"][1]))
             ),
             currency=str(item["currency"]),
+            # This frozen target comparison measures the original principal-cash profile.
+            accounting_method="signed_notional",
         )
         for symbol, item in payload.items()
     }

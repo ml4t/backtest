@@ -43,8 +43,9 @@ only as reliable as its input data and configured execution assumptions.
   percentage schedules. They are not a historical broker risk engine.
 - Portfolio risk breaches and maintenance-margin failures can trigger liquidation,
   but the resulting bar-based fills remain subject to configured execution rules.
-- The account is single-currency. Foreign exchange conversion, interest, dividends,
-  futures variation margin, perpetual funding, short borrow availability and fees,
+- The account is single-currency. Futures variation uses declared settlement
+  events or explicit mark payouts. Foreign exchange conversion, interest,
+  short borrow availability and fees,
   taxes, and wash-sale accounting are not modeled.
 - Regulatory and broker-specific rules such as locate requirements, price tests,
   day-trading limits, and account permissions are outside the generic account model.

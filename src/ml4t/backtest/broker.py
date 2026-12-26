@@ -232,7 +232,11 @@ class Broker:
             if spec.accounting_method == "futures_variation"
         }
         if futures_methods and not allow_leverage:
-            raise ValueError("futures_variation requires a margin-enabled account")
+            raise ValueError(
+                "futures_variation requires a margin-enabled account (allow_leverage=True). "
+                "Set margin requirements for the contract. For historical full-notional "
+                "replay, specify accounting_method='signed_notional'."
+            )
         if futures_methods and len({spec.currency for spec in (contract_specs or {}).values()}) > 1:
             raise ValueError("A single cash variation account requires the same declared currency")
         policy: AccountPolicy = UnifiedAccountPolicy(
@@ -249,6 +253,9 @@ class Broker:
 
         self.account = AccountState(initial_cash=initial_cash, policy=policy)
         self.account.futures_methods = futures_methods or None
+        if futures_methods:
+            self._execution_journal.futures_settlements = []
+            self._execution_journal.accounting_snapshots = {}
         # Derive account_type string from flags for backward compat
         if allow_leverage:
             self.account_type = "margin"
@@ -579,8 +586,6 @@ class Broker:
             if events is not None:
                 raise ValueError("settlement_events require declared futures_variation instruments")
             return None
-        self._execution_journal.futures_settlements = []
-        self._execution_journal.accounting_snapshots = {}
         return FuturesLedger(
             self, events, timestamps, account=self.account, journal=self._execution_journal
         )

@@ -915,7 +915,11 @@ def run_algorithm(
             raise ValueError("Declare continuous research keys in continuous_futures, not assets")
         if isinstance(asset, Future):
             declared = ContractSpec(
-                asset.key, AssetClass.FUTURE, multiplier=asset.multiplier, tick_size=asset.tick_size
+                asset.key,
+                AssetClass.FUTURE,
+                multiplier=asset.multiplier,
+                tick_size=asset.tick_size,
+                settlement_policy="on_mark",
             )
             supplied = specs.get(asset.key)
             if supplied is not None and (

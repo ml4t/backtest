@@ -456,7 +456,12 @@ class TestRejectOnInsufficientCash:
     def test_next_bar_simple_cash_check_includes_contract_multiplier(self):
         """Futures notional is price times multiplier; the open check must use both."""
         spec = {
-            "ES": ContractSpec(symbol="ES", asset_class=AssetClass.FUTURE, multiplier=50.0),
+            "ES": ContractSpec(
+                symbol="ES",
+                asset_class=AssetClass.FUTURE,
+                multiplier=50.0,
+                accounting_method="signed_notional",
+            ),
         }
 
         def broker_for(price: float) -> Broker:
@@ -515,7 +520,12 @@ class TestRejectOnInsufficientCash:
     def test_buying_power_reservation_includes_contract_multiplier(self):
         """Shadow buying power must reserve futures notional, not the raw price."""
         spec = {
-            "ES": ContractSpec(symbol="ES", asset_class=AssetClass.FUTURE, multiplier=50.0),
+            "ES": ContractSpec(
+                symbol="ES",
+                asset_class=AssetClass.FUTURE,
+                multiplier=50.0,
+                accounting_method="signed_notional",
+            ),
         }
         broker = _make_broker(
             initial_cash=100_000.0,
