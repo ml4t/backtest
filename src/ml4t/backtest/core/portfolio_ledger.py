@@ -75,9 +75,7 @@ class PortfolioLedger:
             gross += abs(value)
             net += value
             liquidation_value = (
-                value
-                if position.variation_basis is None
-                else position.quantity * (price - position.variation_basis) * position.multiplier
+                value if position.variation_basis is None else position._value_at(price)
             )
             if variation:
                 liquidation += liquidation_value
@@ -148,20 +146,20 @@ class PortfolioLedger:
             details,
         )
 
-    def get_account_value(self) -> float:
+    def get_account_value(self, *, at_open: bool = False) -> float:
         value = self.account.cash + (
             self.account.corporate.receivable_value if self.account.corporate is not None else 0.0
         )
         for asset, pos in self.account.positions.items():
-            price = self.broker.get_mark_price(asset, quantity=pos.quantity)
-            if price is None:
-                price, _, _ = self.position_mark(asset, pos)
-            multiplier = self.broker.get_multiplier(asset)
-            value += (
-                pos.quantity
-                * (price if pos.variation_basis is None else price - pos.variation_basis)
-                * multiplier
-            )
+            if at_open:
+                price = self.market.opens.get(asset)
+                if price is None:
+                    price = self.market.last_prices.get(asset, pos.entry_price)
+            else:
+                price = self.broker.get_mark_price(asset, quantity=pos.quantity)
+                if price is None:
+                    price, _, _ = self.position_mark(asset, pos)
+            value += pos._value_at(price)
         return value
 
     def get_rejected_orders(self, asset: str | None = None):

@@ -124,6 +124,7 @@ def test_cumulative_notional_fee_uses_real_fill_prices_and_contract_multiplier_a
     cfg = BacktestConfig(
         initial_cash=100000,
         calendar=None,
+        allow_leverage=True,
         execution_mode=ExecutionMode.NEXT_BAR,
         next_bar_execution_price=ExecutionPrice.CLOSE,
         commission_type=CommissionType.PER_ORDER,

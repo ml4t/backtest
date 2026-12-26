@@ -1,5 +1,6 @@
-"""Public Engine acceptance for opt-in variation cash; independent dollar oracles."""
+"""Public Engine acceptance for futures variation cash; independent dollar oracles."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import polars as pl
@@ -8,6 +9,7 @@ import pytest
 from ml4t.backtest import (
     AssetClass,
     BacktestConfig,
+    Broker,
     ContractSpec,
     DataFeed,
     Engine,
@@ -24,7 +26,7 @@ def run_future(
     *,
     mode="on_mark",
     settlements=None,
-    legacy=False,
+    method="futures_variation",
     runner="direct",
     sampling="bar",
     config_options=None,
@@ -41,9 +43,7 @@ def run_future(
             assert broker.cash == before
             reads.append(broker.cash)
 
-    options = (
-        {} if legacy else {"accounting_method": "futures_variation", "settlement_policy": mode}
-    )
+    options = {} if method is None else {"accounting_method": method, "settlement_policy": mode}
     spec = ContractSpec(
         "ES", asset_class=AssetClass.FUTURE, multiplier=50, currency="USD", **options
     )
@@ -258,8 +258,9 @@ def test_mark_variation_has_no_principal_cash_movement_and_reads_cannot_pay_agai
 
 
 @pytest.mark.parametrize("quantity", [1, -1])
-def test_scheduled_variation_keeps_unpaid_pnl_out_of_cash_until_declared_payment(quantity):
-    engine, result, reads = run_future(quantity, mode="scheduled")
+@pytest.mark.parametrize("method", [None, "futures_variation"])
+def test_scheduled_variation_keeps_unpaid_pnl_out_of_cash_until_declared_payment(quantity, method):
+    engine, result, reads = run_future(quantity, method=method, mode="scheduled")
     assert reads == [100000, 99998, 99998, 99998]
     assert result.to_equity_dataframe()["equity"].to_list() == [
         100000,
@@ -271,7 +272,8 @@ def test_scheduled_variation_keeps_unpaid_pnl_out_of_cash_until_declared_payment
 
 
 @pytest.mark.parametrize("quantity", [1, -1])
-def test_explicit_settlement_transfers_pnl_once_without_changing_nav(quantity):
+@pytest.mark.parametrize("method", [None, "futures_variation"])
+def test_explicit_settlement_transfers_pnl_once_without_changing_nav(quantity, method):
     event = pl.DataFrame(
         [
             {
@@ -286,13 +288,20 @@ def test_explicit_settlement_transfers_pnl_once_without_changing_nav(quantity):
             }
         ]
     )
-    _, result, reads = run_future(quantity, mode="scheduled", settlements=event)
-    assert reads[-2:] == [99998, 99998 + quantity * 500]
+    _, result, reads = run_future(quantity, method=method, mode="scheduled", settlements=event)
+    assert reads == [100000, 99998, 99998, 99998 + quantity * 500]
+    assert result.to_portfolio_state_dataframe()["initial_margin_required"][-1] == 15000
     assert result.to_equity_dataframe()["equity"].to_list()[-2:] == [99998 + quantity * 500] * 2
 
 
-def test_default_signed_notional_account_does_not_change_when_variation_is_added():
-    _, result, reads = run_future(1, legacy=True)
+def test_replacing_an_unspecified_contract_with_a_future_requires_margin_account():
+    future = replace(ContractSpec("ES"), asset_class=AssetClass.FUTURE, multiplier=50)
+    with pytest.raises(ValueError, match="margin-enabled account"):
+        Broker(contract_specs={"ES": future})
+
+
+def test_explicit_signed_notional_replays_historical_futures_cash():
+    _, result, reads = run_future(1, method="signed_notional", mode="scheduled")
     assert reads == [100000, -100002, -100002, -100002]
     assert result.to_equity_dataframe()["equity"].to_list() == [100000, 99998, 100498, 100498]
 

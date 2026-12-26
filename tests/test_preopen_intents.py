@@ -1450,6 +1450,34 @@ def test_reject_residual_policy_fails_before_child_order() -> None:
     assert engine.broker.orders == []
 
 
+@pytest.mark.parametrize("weight", [0.5, -0.5])
+def test_repeat_future_weight_does_not_count_contract_notional_as_equity(weight) -> None:
+    class RepeatTarget(Strategy):
+        def on_prepare(self, broker, config=None):
+            for day in (3, 4):
+                intent = target_intent(intent_id=f"day-{day}", session=date(2026, 8, day))
+                broker.register_target_intent(
+                    replace(intent, targets=(AssetTarget("MES", TargetMeasure.WEIGHT, weight),))
+                )
+
+        def on_data(self, timestamp, data, context, broker):
+            pass
+
+    bars = prices(bars=2).with_columns(
+        asset=pl.lit("MES"), open=5000.0, high=5000.0, low=5000.0, close=5000.0
+    )
+    engine = Engine(
+        DataFeed(prices_df=bars),
+        RepeatTarget(),
+        BacktestConfig(initial_cash=100_000, allow_leverage=True, allow_short_selling=True),
+        contract_specs={"MES": ContractSpec("MES", AssetClass.FUTURE, 5, margin=5000)},
+    )
+    result = engine.run()
+    assert [fill.quantity for fill in result.fills] == [2]
+    assert engine.broker.positions["MES"].quantity == weight * 4
+    assert len(engine.broker.get_child_order_intents()) == 1
+
+
 def test_largest_remainder_allocation_accounts_for_contract_multipliers() -> None:
     specs = {
         asset: ContractSpec(asset, AssetClass.FUTURE, multiplier=50.0) for asset in ("ES", "NQ")
@@ -1457,7 +1485,7 @@ def test_largest_remainder_allocation_accounts_for_contract_multipliers() -> Non
     engine = Engine(
         DataFeed(prices_df=prices()),
         InitialTargetStrategy(target_intent()),
-        BacktestConfig(initial_cash=300_000.0),
+        BacktestConfig(initial_cash=300_000.0, allow_leverage=True),
         contract_specs=specs,
     )
     rounded = {"ES": 1.0, "NQ": 1.0}

@@ -131,8 +131,8 @@ final equity: $100050.00
 
 ## Crypto perpetuals
 
-The contract uses Backtest's notional-value cash ledger with per-contract margin
-requirements. It does not post daily variation cash. A later tutorial adds funding
+The contract uses variation accounting with per-contract margin. With no
+settlement events, trading P&L reaches cash on close. A later tutorial adds funding
 payments; see [account policies](../user-guide/accounts.md) for the ledger boundary.
 
 <!-- ml4t-doc-test: smoke-crypto-perp -->

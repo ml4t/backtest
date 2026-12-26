@@ -214,8 +214,9 @@ documents the tested `zipline_3_2` method. Arbitrary event columns in a price fr
 do not activate accounting. Adjusted bars alone do not reproduce raw share counts
 or payment entitlements. Match your event terms and method to the tested scope.
 
-The native default remains signed-notional cash accounting. For migrated futures,
-declare `ContractSpec(accounting_method="futures_variation", settlement_policy="on_mark")`.
+The adapter pays variation on marks for a declared `Future`. A supplied native
+`ContractSpec` takes precedence and defaults to scheduled settlement. Specify
+`settlement_policy="on_mark"` on it for Zipline payout timing.
 The [futures-accounting guide](futures-accounting.md) runs callback orders through
 the native variation ledger. Its captured original 3.2.0 scenarios compare cash,
 NAV, basis, positions and fills, including fees and reversals. Scheduled exchange
@@ -1218,7 +1219,7 @@ result = performance.attrs["backtest_result"]
 assert result.to_fills_dataframe()["quantity"].to_list() == [1., 1., 1.]
 assert result.to_fills_dataframe()["commission"].to_list() == [8., 0., 1.]
 assert performance["portfolio_value"].iloc[-1] == 99991.
-assert performance["cash"].iloc[-1] == 84991.
+assert performance["cash"].iloc[-1] == 99991.
 print("Declared contract units and incremental fees verified.")
 ```
 
@@ -1240,7 +1241,7 @@ exported Data contract facts, with one contract per bar to isolate fees. It
 checks mixed equity/futures NAV and fees, scalar/root mappings, fallback
 options and saved-result identity. This does not establish rolling or
 variation-cash parity. The example explicitly chooses zero basis-point
-slippage with a per-bar participation cap, and its cash follows the native signed-notional method
+slippage with a per-bar participation cap, and its cash follows the mark-driven method
 described in [ledger assumptions](#match-ledger-and-corporate-action-assumptions).
 
 ### Use futures volatility-volume slippage

@@ -111,14 +111,13 @@ Common margin configurations:
 
 ## Futures cash and margin
 
-A contract multiplier changes notional exposure and price-move P&L. A fixed or
-percentage margin schedule constrains buying power; it does not select a
-variation-cash settlement method. The default signed-notional ledger moves full
-notional through cash at fills and includes signed position market value in equity.
-A leveraged account's cash balance can therefore be negative.
+A contract multiplier changes exposure and price-move P&L. A fixed or
+percentage margin schedule constrains buying power. Declare `AssetClass.FUTURE`
+and enable margin with `allow_leverage=True`. Futures default to variation
+accounting with scheduled settlement. The full notional never enters cash.
+Use `accounting_method="signed_notional"` for historical full-notional replay.
 
-For futures variation, select `ContractSpec(accounting_method="futures_variation")`
-and a declared settlement policy. The [futures-accounting guide](futures-accounting.md)
+The [futures-accounting guide](futures-accounting.md)
 runs both scheduled cash settlement and a mark-driven callback migration, with
 separate exposure, liquidation, collateral and available-funds observations.
 
@@ -199,7 +198,7 @@ quote. Read holdings exports for individual mark timestamps and sources.
 
 Position value is supplied directly by the marked ledger. It is not recovered
 by subtracting cash from rounded NAV. The current signed-notional account method
-has the same position value and net exposure. Under explicit futures variation,
+has the same position value and net exposure. Under futures variation,
 position value includes unpaid P&L rather than principal notional. Calling this
 getter does not add a bar or result observation.
 Request a new snapshot after an event or fill when updated values are needed.
@@ -348,7 +347,7 @@ config = BacktestConfig(allow_short_selling=True, allow_leverage=True)
 broker = Broker.from_config(config)
 ```
 
-The reviewed 0.1 compatibility snapshot is `tests/compatibility/snapshots/v0.1.json`. Run
+The current compatibility snapshot is `tests/compatibility/snapshots/v0.2.json`. Run
 `uv run python validation/generate_compatibility_snapshot.py` to check it. An intentional API or
 schema change requires `--write` and review of the resulting snapshot diff.
 

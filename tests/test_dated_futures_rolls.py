@@ -93,7 +93,7 @@ def test_dated_roll_links_actual_legs_and_fees_without_using_adjustment_marks(
                 if scenario == "rejected_open" and asset == "capture:ESM25"
                 else 15000,
                 **(
-                    {}
+                    {"accounting_method": "signed_notional"}
                     if legacy
                     else {
                         "accounting_method": "futures_variation",

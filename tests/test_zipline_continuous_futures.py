@@ -127,7 +127,13 @@ def test_actual_data_current_chain_and_raw_contract_orders_keep_independent_date
         ("capture:17", 4020, 1)
     ]
     # The continuous switch alone never rolls the held physical position.
-    assert result.to_portfolio_state_dataframe()["cash"][-1] == -101000
+    # Only contract 17 pays variation, from 4020 to 4030 to 4040 at $50 per point.
+    assert result.to_portfolio_state_dataframe()["cash"].to_list() == [
+        100000,
+        100000,
+        100500,
+        101000,
+    ]
     assert result.to_equity_dataframe()["equity"][-1] == 101000
     assert result.config.metadata["migration_continuous_futures"][0]["source_id"] == "frozen-r1"
 
@@ -327,5 +333,5 @@ def test_documented_continuous_workflow_saves_actual_snapshot_and_native_account
     assert [(fill.asset, fill.price, fill.quantity) for fill in result.fills] == [
         ("capture:23", 4040, 1)
     ]
-    assert result.to_portfolio_state_dataframe()["cash"].to_list() == [100000, -102000, -102000]
+    assert result.to_portfolio_state_dataframe()["cash"].to_list() == [100000, 100000, 100500]
     assert result.to_equity_dataframe()["equity"].to_list() == [100000, 100000, 100500]

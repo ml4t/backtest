@@ -87,7 +87,7 @@ def test_variant_writer_refuses_omitted_or_misaligned_runtime_capture(tmp_path):
 
 
 def test_disabled_account_cannot_silently_acquire_an_orphan_futures_ledger(tmp_path):
-    _, result, _ = run_future(1, legacy=True)
+    _, result, _ = run_future(1, method="signed_notional", mode="scheduled")
     with pytest.raises(ValueError, match="no captured"):
         result.to_futures_settlements_dataframe()
     with pytest.raises(ArtifactWriteError, match="require per-instrument declarations"):

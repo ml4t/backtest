@@ -1,14 +1,15 @@
 # Run a futures variation account
 
-Use an explicit `ContractSpec(accounting_method="futures_variation")` to trade
-contracts without exchanging their full notional through cash. Keep ordinary
-equities and futures in the same native `Engine` account. The existing default,
-`signed_notional`, remains available for strategies that depend on it.
+Declare `asset_class=AssetClass.FUTURE` on a `ContractSpec` and use a margin-enabled
+account. The native engine uses variation accounting. Opening the contract costs
+the fee. Margin reduces available funds. Price changes affect equity immediately.
+Cash changes when a settlement event arrives or the position closes. With no
+settlement data, open P&L stays unpaid. A bar close can differ from the exchange
+settlement price.
 
-This guide describes the next-version source boundary. It is absent from the
-published 0.1.12 package and preserved 0.1.13 candidate. Build a wheel from the
-revision containing this page. The examples require no Zipline installation,
-network access or ML4T Data dependency.
+In 0.2.2 and earlier, omitting the accounting method moved full notional through
+cash. Set `accounting_method="signed_notional"` explicitly to replay those runs.
+Equities keep signed-notional accounting. The examples below use the updated source.
 
 ## Pay a declared settlement
 
@@ -52,8 +53,7 @@ result = run_backtest(
     ),
     contract_specs={"ESM25": ContractSpec(
         "ESM25", asset_class=AssetClass.FUTURE, multiplier=50, tick_size=0.25,
-        currency="USD", accounting_method="futures_variation",
-        settlement_policy="scheduled",
+        currency="USD",
     )},
     settlement_events=settlements, holdings_sampling="bar",
 )
@@ -84,7 +84,8 @@ separate, explicitly dated forward event instead of replacing an applied event.
 
 ## Keep callback strategies with mark-driven payout
 
-For the tested Zipline payout method, choose `settlement_policy="on_mark"`.
+The Zipline adapter pays on marks when it creates a contract from a `Future`.
+For a caller-supplied specification, choose `settlement_policy="on_mark"` to match it.
 The adapter retains ordinary callback orders and projects the same native result.
 This synthetic dated contract uses three actual calendar-close instants.
 
@@ -156,7 +157,7 @@ declared margin schedules for constrained entry and scheduled settlement.
 
 ## Inspect the account and migrate results
 
-The account is labeled `per_instrument`; `instrument_accounting` identifies opted-in
+The account is labeled `per_instrument`; `instrument_accounting` identifies variation
 contracts, settlement policy, multiplier and currency. Other instruments retain
 signed-notional accounting. Portfolio observations retain:
 

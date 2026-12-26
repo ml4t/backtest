@@ -40,7 +40,10 @@ def snapshot(actual=False):
 
 @pytest.mark.parametrize("actual", [False, True], ids=["captured", "installed-data"])
 @pytest.mark.parametrize("case", REFERENCE["cases"], ids=lambda c: c["name"])
-def test_original_future_variation_cash_closing_basis_positions_and_fills(case, actual, tmp_path):
+@pytest.mark.parametrize("explicit", [True, False])
+def test_original_future_variation_cash_closing_basis_positions_and_fills(
+    case, actual, tmp_path, explicit
+):
     captured = snapshot(actual)
     lookup = PreparedAssetLookup(captured)
     future = lookup.assets[0]
@@ -115,7 +118,9 @@ def test_original_future_variation_cash_closing_basis_positions_and_fills(case, 
                 accounting_method="futures_variation",
                 settlement_policy="on_mark",
             )
-        },
+        }
+        if explicit
+        else None,
     )
     assert performance["cash"].to_list() == case["cash"]
     assert performance["portfolio_value"].to_list() == case["nav"]
