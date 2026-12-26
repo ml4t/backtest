@@ -330,29 +330,34 @@ jobs:
       release-version: ${{ inputs.release-version }}
 
   successor:
-    name: Successor Integration
+    name: Release Successor Integration
     needs: [classify, build]
     if: ${{ !cancelled() && needs.classify.result == 'success' && needs.build.result == 'success' && needs.classify.outputs.docs_only == 'false' && needs.classify.outputs.successor == 'true' }}
     uses: ./.github/workflows/successor-integration.yml
     with:
-      full: ${{ inputs.release-version != '' }}
-      focused: ${{ inputs.release-version == '' }}
+      full: true
       release-version: ${{ inputs.release-version }}
-      wheel-artifact: ${{ inputs.release-version != '' && format('release-candidate-{0}', github.sha) || format('ci-distributions-{0}', github.sha) }}
+      wheel-artifact: release-candidate-${{ github.sha }}
+      wheel-sha256: ${{ needs.build.outputs.wheel-sha256 }}
 
   build:
-    name: Build Package
-    if: ${{ !cancelled() && needs.classify.result == 'success' && needs.classify.outputs.docs_only == 'false' }}
+    name: Build Release Candidate
+    if: inputs.release-version != ''
     runs-on: ubuntu-latest
     needs: [classify, lint, typecheck, compatibility, security, coverage, runtime, public-parity, documentation]
+    outputs: &wheel-outputs
+      wheel-sha256: ${{ steps.wheel.outputs.sha256 }}
     env:
       RELEASE_VERSION: ${{ inputs.release-version }}
-    steps:
+    steps: &package-steps
       - name: Require every release qualification job to pass
+        id: qualification
         if: inputs.release-version != ''
         env:
           GATE_RESULTS: ${{ toJSON(needs) }}
-        run: jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$GATE_RESULTS"
+        run: |
+          results=$(jq -ce 'select(length > 0 and all(.[]; .result == "success")) | map_values(.result)' <<< "$GATE_RESULTS")
+          echo "results=$results" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -382,6 +387,14 @@ jobs:
 
       - name: Validate distribution contents and reproducibility
         run: uv run python validation/check_artifacts.py dist --compare dist-rebuild
+
+      - name: Identify the verified wheel
+        id: wheel
+        run: |
+          set -- dist/*.whl
+          test "$#" -eq 1
+          digest=$(sha256sum "$1" | cut -d ' ' -f1)
+          echo "sha256=$digest" | tee -a "$GITHUB_OUTPUT"
 
       - name: Validate package metadata and long description
         run: uvx twine check dist/*
@@ -431,16 +444,16 @@ jobs:
             --commit "$GITHUB_SHA" \
             --repository "$GITHUB_REPOSITORY" \
             "${version_args[@]}" \
-            --gate compatibility=${{ needs.compatibility.result }} \
-            --gate correctness=${{ needs.public-parity.result }} \
-            --gate coverage=${{ needs.coverage.result }} \
-            --gate documentation=${{ needs.documentation.result }} \
-            --gate lint=${{ needs.lint.result }} \
+            --gate compatibility=${{ fromJSON(steps.qualification.outputs.results).compatibility }} \
+            --gate correctness=${{ fromJSON(steps.qualification.outputs.results).public-parity }} \
+            --gate coverage=${{ fromJSON(steps.qualification.outputs.results).coverage }} \
+            --gate documentation=${{ fromJSON(steps.qualification.outputs.results).documentation }} \
+            --gate lint=${{ fromJSON(steps.qualification.outputs.results).lint }} \
             --gate packaging=success \
-            --gate parity=${{ needs.public-parity.result }} \
-            --gate performance=${{ needs.runtime.result }} \
-            --gate security=${{ needs.security.result }} \
-            --gate typecheck=${{ needs.typecheck.result }} \
+            --gate parity=${{ fromJSON(steps.qualification.outputs.results).public-parity }} \
+            --gate performance=${{ fromJSON(steps.qualification.outputs.results).runtime }} \
+            --gate security=${{ fromJSON(steps.qualification.outputs.results).security }} \
+            --gate typecheck=${{ fromJSON(steps.qualification.outputs.results).typecheck }} \
             --output release-candidate/release-candidate.json
           uv run python validation/release_candidate.py verify \
             --dist release-candidate/dist \
@@ -466,10 +479,30 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  ci-build:
+    name: Build Package
+    if: inputs.release-version == '' && needs.classify.outputs.docs_only == 'false'
+    needs: [classify, lint, typecheck]
+    runs-on: ubuntu-latest
+    outputs: *wheel-outputs
+    env:
+      RELEASE_VERSION: ""
+    steps: *package-steps
+
+  ci-successor:
+    name: Successor Integration
+    needs: [classify, ci-build]
+    if: needs.classify.outputs.successor == 'true'
+    uses: ./.github/workflows/successor-integration.yml
+    with:
+      focused: true
+      wheel-artifact: ci-distributions-${{ github.sha }}
+      wheel-sha256: ${{ needs.ci-build.outputs.wheel-sha256 }}
+
   decision:
     name: CI decision
     if: always()
-    needs: [classify, dependency-review, lint, typecheck, compatibility, security, coverage, runtime, public-parity, documentation, successor, build]
+    needs: [classify, dependency-review, lint, typecheck, compatibility, security, coverage, runtime, public-parity, documentation, successor, build, ci-build, ci-successor]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -486,6 +519,7 @@ jobs:
           PLATFORM_RISK: ${{ needs.classify.outputs.platform_risk }}
           BEHAVIOR: ${{ needs.classify.outputs.behavior }}
           SUCCESSOR: ${{ needs.classify.outputs.successor }}
+          RELEASE_VERSION: ${{ inputs.release-version }}
         run: |
           for value in "$DOCS_ONLY" "$PLATFORM_RISK" "$BEHAVIOR" "$SUCCESSOR"; do
             case "$value" in true|false) ;; *) echo "Invalid classification output"; exit 1 ;; esac
@@ -493,9 +527,21 @@ jobs:
           required=(classify documentation)
           skipped=()
           if [[ "$DOCS_ONLY" == true ]]; then
-            skipped+=(dependency-review lint typecheck compatibility security coverage runtime public-parity successor build)
+            skipped+=(dependency-review lint typecheck compatibility security coverage runtime public-parity successor build ci-build ci-successor)
           else
-            required+=(lint typecheck compatibility security coverage build)
+            required+=(lint typecheck compatibility security coverage)
+            if [[ -n "$RELEASE_VERSION" ]]; then
+              required+=(build successor)
+              skipped+=(ci-build ci-successor)
+            else
+              required+=(ci-build)
+              skipped+=(build successor)
+              if [[ "$SUCCESSOR" == true ]]; then
+                required+=(ci-successor)
+              else
+                skipped+=(ci-successor)
+              fi
+            fi
             if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
               required+=(dependency-review)
             else
@@ -505,11 +551,6 @@ jobs:
               required+=(runtime public-parity)
             else
               skipped+=(runtime public-parity)
-            fi
-            if [[ "$SUCCESSOR" == true ]]; then
-              required+=(successor)
-            else
-              skipped+=(successor)
             fi
           fi
           args=(--required "${required[@]}")

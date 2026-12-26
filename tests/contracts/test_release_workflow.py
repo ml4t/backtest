@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
+import os
+import shutil
+import subprocess
+import sys
 import tarfile
 import zipfile
+from graphlib import TopologicalSorter
 from pathlib import Path
 from types import ModuleType
 
+import pytest
 import yaml
 
 _ROOT = Path(__file__).parents[2]
@@ -190,6 +197,67 @@ def test_package_index_must_publish_only_candidate_digests(tmp_path: Path) -> No
     assert candidate.index_failures(manifest, payload) == [
         f"Published digest differs from candidate: {payload['urls'][0]['filename']}"
     ]
+
+
+def test_backtest_build_order_and_failure() -> None:
+    jobs = _workflow("ci.yml")["jobs"]
+    graph = TopologicalSorter()
+    for name, job in jobs.items():
+        needs = job.get("needs", [])
+        graph.add(name, *([needs] if isinstance(needs, str) else needs))
+    graph.prepare()
+    ready = set(graph.get_ready())
+    for stage in ("classify", "lint", "typecheck"):
+        assert stage in ready
+        graph.done(stage)
+        ready.update(graph.get_ready())
+    ordinary = next(name for name, job in jobs.items() if job.get("name") == "Build Package")
+    assert ordinary in ready
+    graph.done(ordinary)
+    ready.update(graph.get_ready())
+    assert "ci-successor" in ready
+    assert ready.isdisjoint({"build", "successor", "decision"})
+
+
+def test_release_blocks_incomplete_qualification(tmp_path: Path) -> None:
+    if sys.platform != "linux" or not shutil.which("jq") or not shutil.which("bash"):
+        pytest.skip("Release qualification runs with bash and jq on Ubuntu")
+    jobs = _workflow("ci.yml")["jobs"]
+    gate = jobs["build"]["steps"][0]["run"]
+    results = {name: {"result": "success"} for name in jobs["build"]["needs"]}
+    for status in ("success", "failure", "cancelled", "skipped"):
+        results["compatibility"]["result"] = status
+        outcome = subprocess.run(
+            ["bash", "-ec", gate],
+            env={"GATE_RESULTS": json.dumps(results), "GITHUB_OUTPUT": str(tmp_path / "gates")},
+            capture_output=True,
+        )
+        assert (outcome.returncode == 0) == (status == "success")
+
+
+def test_installed_consumer_rejects_a_substituted_wheel(tmp_path: Path) -> None:
+    house = tmp_path / "wheelhouse"
+    house.mkdir()
+    _write_distributions(house)
+    wheel = next(house.glob("*.whl"))
+    digest = _load_release_candidate()._sha256(wheel)
+    steps = _workflow("successor-integration.yml")["jobs"]["installed"]["steps"]
+    check = next(step["run"] for step in steps if step.get("id") == "wheel")
+    for changed in (False, True):
+        if changed:
+            wheel.write_bytes(wheel.read_bytes() + b"changed")
+        result = subprocess.run(
+            [sys.executable, "-c", check],
+            cwd=tmp_path,
+            capture_output=True,
+            env={
+                **os.environ,
+                "CALLER_ARTIFACT": "ci-distributions-" + _COMMIT,
+                "EXPECTED_SHA256": digest,
+                "GITHUB_OUTPUT": str(tmp_path / "output"),
+            },
+        )
+        assert (result.returncode == 0) == (not changed)
 
 
 def test_release_reuses_all_ci_gates_and_publishes_the_exact_candidate() -> None:
