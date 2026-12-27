@@ -116,6 +116,16 @@ A missing open, a late first event or an unverified holding stops the target bef
 Fractional quantities need a fractional account. Partial fills require integer trading
 with unit increments.
 
+By default the opening auction assumes full liquidity. To limit bound orders to a
+fraction of displayed size, use `timestamp_semantics="event_time"` with a calendar
+and a quote at the exchange open. Map `ask_size_col` for buys and `bid_size_col`
+for sells on the data feed. A missing, negative or nonfinite size rejects the batch.
+Zero size cancels the order without a fill when partial fills are allowed.
+Bound orders ignore generic volume, including a daily bar's total volume. They
+support fixed, percentage, spread or zero slippage and no market impact.
+Unbound targets retain the historical assumption that bar volume is available
+at the opening when quote size is absent.
+
 A 50% target on 100,000 of equity at 5,000 with a point value of 5 targets two contracts
 before costs. The next identical decision trades zero when equity and price are unchanged.
 Sizing uses opening liquidation value and reserves entry costs on new units. Margin

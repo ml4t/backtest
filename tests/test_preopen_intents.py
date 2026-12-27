@@ -2163,3 +2163,102 @@ def test_bound_order_control_uses_observed_open_instead_of_later_close(bound_tar
     )
     engine.broker.register_trading_control(OrderConstraints(max_order_notional=50000))
     assert [f.price for f in engine.run().fills] == [100]
+
+
+def opening_liquidity_engine(
+    bound_target,
+    *,
+    event,
+    volume=10000.0,
+    ask=800.0,
+    weight=0.5,
+    participation=0.1,
+    step=1,
+    slippage=SlippageType.NONE,
+    partial=True,
+):
+    bars = prices(volume=volume).with_columns(
+        bid=99.0, ask=101.0, bid_size=100.0, ask_size=pl.lit(ask, dtype=pl.Float64)
+    )
+    spec = {"timestamp_semantics": "session_label", "data_frequency": "daily"}
+    if event:
+        bars = bars.with_columns(timestamp=pl.lit(datetime(2026, 8, 3, 13, 30, tzinfo=UTC)))
+        spec = {
+            "calendar": "NYSE",
+            "timezone": "UTC",
+            "data_frequency": "1m",
+            "timestamp_semantics": "event_time",
+        }
+    feed = DataFeed(
+        prices_df=bars,
+        feed_spec=spec,
+        bid_col="bid",
+        ask_col="ask",
+        bid_size_col="bid_size",
+        ask_size_col="ask_size",
+    )
+    config = BacktestConfig(allow_short_selling=True, slippage_type=slippage)
+    bound = bound_target(target_intent(weight=weight), step=step)
+    return Engine(
+        feed,
+        InitialTargetStrategy(bound),
+        config,
+        execution_policy=replace(
+            default_execution_policy(config),
+            liquidity_fraction=participation,
+            allow_partial_fills=partial,
+        ),
+        contract_specs=bound_contracts(bound),
+    )
+
+
+@pytest.mark.parametrize("volume", [1.0, 10000.0])
+def test_bound_daily_volume_and_quotes_are_unknown_at_the_open(bound_target, volume):
+    engine = opening_liquidity_engine(bound_target, event=False, volume=volume, participation=1.0)
+    (fill,) = engine.run().fills
+    assert (fill.quantity, fill.price, fill.reference_price, fill.commission) == (500, 100, 100, 0)
+    assert (fill.available_size, fill.bid_size, fill.ask_size, fill.quote_mid_price) == (None,) * 4
+
+
+@pytest.mark.parametrize(
+    "event,ask", [(False, 800.0), (True, None), (True, -1.0), (True, float("nan"))]
+)
+def test_bound_participation_rejects_ambiguous_size_before_orders(bound_target, event, ask):
+    engine = opening_liquidity_engine(bound_target, event=event, ask=ask)
+    with pytest.raises(UnsupportedPreOpenPolicyError, match="opening quote size"):
+        engine.run()
+    assert not engine.broker.orders and not engine.broker.fills and engine.broker.cash == 100000
+
+
+@pytest.mark.parametrize("volume", [1.0, 10000.0])
+@pytest.mark.parametrize("weight,size", [(0.5, 800), (-0.5, 100)])
+def test_bound_participation_uses_opening_quote_side(bound_target, volume, weight, size):
+    engine = opening_liquidity_engine(bound_target, event=True, volume=volume, weight=weight)
+    (fill,) = engine.run().fills
+    assert (fill.quantity, fill.available_size) == (size * 0.1, size)
+    (outcome,) = engine.broker.get_intent_reconciliations()
+    assert outcome.outcome is IntentOutcome.PARTIAL
+    assert not engine.broker.pending_orders
+
+
+def test_bound_zero_ask_cancels_without_falling_back_to_volume(bound_target):
+    engine = opening_liquidity_engine(bound_target, event=True, ask=0.0)
+    assert not engine.run().fills
+    assert not engine.broker.pending_orders and engine.broker.cash == 100000
+
+
+@pytest.mark.parametrize("options", [{"step": 3}, {"partial": False}])
+def test_bound_participation_rejects_incompatible_partial_policy(bound_target, options):
+    engine = opening_liquidity_engine(bound_target, event=True, **options)
+    with pytest.raises(UnsupportedPreOpenPolicyError, match="[Pp]artial"):
+        engine.run()
+    assert not engine.broker.orders
+
+
+def test_bound_daily_volume_impact_cannot_use_the_completed_session(bound_target):
+    engine = opening_liquidity_engine(
+        bound_target, event=False, participation=1.0, slippage=SlippageType.VOLUME_BASED
+    )
+    with pytest.raises(UnsupportedPreOpenPolicyError, match="impact"):
+        engine.run()
+    assert not engine.broker.orders
