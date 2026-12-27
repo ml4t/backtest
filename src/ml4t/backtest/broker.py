@@ -81,6 +81,7 @@ if TYPE_CHECKING:
     from .preopen import IntentReconciliation, PreOpenTargetManager, TargetRuleReconciliation
     from .risk.position import PositionRule
     from .sessions import SessionConfig
+    from .spec_bridge import BoundTargetIntent
 
 
 class OrderUpdate(TypedDict, total=False):
@@ -219,7 +220,18 @@ class Broker:
         effective_margin_pct_schedule = dict(margin_pct_schedule or {})
         if contract_specs:
             currency = next(iter(contract_specs.values())).currency
+            identities = set()
+            deliveries = set()
             for symbol, spec in contract_specs.items():
+                if (binding := spec.binding) is not None:
+                    spec._validate_binding(symbol)
+                    delivery = (binding.exchange, binding.root, binding.expiry)
+                    if binding.instrument_id in identities or (
+                        binding.expiry is not None and delivery in deliveries
+                    ):
+                        raise ValueError(f"Duplicate instrument identity for {symbol}")
+                    identities.add(binding.instrument_id)
+                    deliveries.add(delivery)
                 if (
                     not isinstance(currency, str)
                     or not currency.strip()
@@ -1371,6 +1383,12 @@ class Broker:
             account=self.account,
             market=self._market_state,
             ledger=self._portfolio_ledger,
+            catalog={
+                asset: spec.binding
+                for asset, spec in self._contract_specs.items()
+                if spec.binding is not None
+            },
+            quote_cost=self._fill_executor.quote_opening_cost,
             calendar=calendar,
             timezone=timezone,
             session_start_time=session_start_time,
@@ -1858,9 +1876,24 @@ class Broker:
         if pos:
             pos.context.update(context)
 
+    @contextmanager
+    def _opening_submissions(self) -> Iterator[None]:
+        """Expose the open to controls and submission prechecks, undoing a rejected batch."""
+        checkpoint = self._snapshot_lifecycle_state() if self._trading_controls else None
+        prices = self._current_prices
+        self._current_prices = self._current_opens
+        try:
+            yield
+        except BaseException:
+            if checkpoint is not None:
+                self._restore_lifecycle_state(checkpoint)
+            raise
+        finally:
+            self._current_prices = prices
+
     def register_target_intent(
         self,
-        intent: CanonicalTargetIntent,
+        intent: CanonicalTargetIntent | BoundTargetIntent,
         *,
         position_rules: PositionRule | Mapping[str, PositionRule] | None = None,
     ) -> CanonicalTargetIntent:

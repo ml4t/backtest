@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import fields, replace
 from datetime import UTC, date, datetime, timedelta
 
@@ -1782,3 +1783,482 @@ def test_order_trace_preserves_native_identity_and_account_after_artifact_round_
     assert fill["received_at"] is None
     assert trace["account"]["positions"] == {"SPY": fill["quantity"]}
     assert trace["account"]["cash"] == 100_000 - fill["quantity"] * fill["price"]
+
+
+def test_serialized_terms_require_a_verified_binding_and_supported_reader():
+    import ml4t.specs as specs
+
+    terms = {
+        "asset": "SPY",
+        "instrument_id": "catalog-SPY",
+        "instrument_type": "equity",
+        "exchange": "XNAS",
+        "currency": "USD",
+        "multiplier": 1.0,
+        "tick_size": 0.01,
+        "quantity_increment": 1.0,
+        "available_at": "2026-07-01T00:00:00+00:00",
+        "expiry": None,
+        "root": None,
+    }
+    with pytest.raises(ValueError, match="instrument binding"):
+        ContractSpec("SPY", binding=terms)
+    payload = {"version": 1, "intent": target_intent().to_dict(), "bindings": [terms]}
+    if hasattr(specs, "size_target_orders"):
+        binding = specs.InstrumentBinding.from_mapping(terms)
+        broker = Engine(
+            DataFeed(prices_df=prices()),
+            NoOpStrategy(),
+            contract_specs={"SPY": ContractSpec.from_binding(binding)},
+        ).broker
+        broker.restore_target_intent_state({"targets": [payload]})
+        assert broker.get_target_intents() == (target_intent(),)
+    else:
+        broker = Engine(DataFeed(prices_df=prices()), NoOpStrategy()).broker
+        with pytest.raises(UnsupportedPreOpenPolicyError, match="ml4t-specs"):
+            broker.restore_target_intent_state({"targets": [payload]})
+        assert broker.get_target_intents() == ()
+
+
+@pytest.fixture
+def bound_target():
+    if os.environ.get("ML4T_REQUIRE_BOUND_TARGETS") != "1":
+        pytest.importorskip("ml4t.specs.sizing")
+    from ml4t.specs import BoundTargetIntent, InstrumentBinding
+
+    def make(intent, *, step=1, multiplier=5):
+        bindings = []
+        for target in intent.targets:
+            asset = target.asset
+            future = asset in {"MESU26", "MESZ26", "ESU26"}
+            bindings.append(
+                InstrumentBinding(
+                    asset=asset,
+                    instrument_id=f"catalog-{asset}",
+                    instrument_type="future" if future else "equity",
+                    exchange="CME" if future else "XNAS",
+                    currency="USD",
+                    multiplier=multiplier if future else 1,
+                    tick_size=0.25 if future else 0.01,
+                    quantity_increment=step,
+                    available_at=datetime(2026, 7, 1, tzinfo=UTC),
+                    root=asset[:-3] if future else None,
+                    expiry=date(2026, 9 if asset.endswith("U26") else 12, 18) if future else None,
+                )
+            )
+        return BoundTargetIntent(intent, tuple(bindings))
+
+    return make
+
+
+def bound_contracts(bound, margin=5000):
+    return {
+        b.asset: ContractSpec.from_binding(b, margin=margin if b.expiry else None)
+        for b in bound.bindings
+    }
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_bound_future_repeated_target_and_roll_use_dated_contracts(bound_target, sign):
+    sessions = (date(2026, 8, 3), date(2026, 8, 4), date(2026, 8, 7), date(2026, 8, 10))
+    assets = ("MESU26", "MESZ26")
+    bars = portfolio_prices(sessions, assets).with_columns(
+        open=5000.0, high=6500.0, low=4900.0, close=6500.0
+    )
+    targets = [
+        bound_target(
+            portfolio_intent(
+                str(day), day, ((assets[0], sign * old, None), (assets[1], sign * new, None))
+            )
+        )
+        for day, (old, new) in zip(sessions, [(0.5, 0), (0.5, 0), (0.25, 0), (0, 0.5)], strict=True)
+    ]
+    engine = Engine(
+        DataFeed(prices_df=bars),
+        NoOpStrategy(),
+        BacktestConfig(allow_leverage=True, allow_short_selling=True, retain_intent_history=True),
+        contract_specs=bound_contracts(targets[0]),
+    )
+    for target in targets:
+        assert engine.broker.register_target_intent(target) == target.intent
+    result = engine.run()
+    assert [(f.timestamp.date(), f.asset, f.quantity, f.price) for f in result.fills] == [
+        (sessions[0], assets[0], 2, 5000),
+        (sessions[2], assets[0], 1, 5000),
+        (sessions[3], assets[0], 1, 5000),
+        (sessions[3], assets[1], 2, 5000),
+    ]
+    assert engine.broker.positions[assets[1]].quantity == sign * 2
+    assert assets[0] not in engine.broker.positions
+    accounts = result.to_portfolio_state_dataframe()
+    assert accounts["cash"].to_list() == [100000] * 4
+    assert accounts["initial_margin_required"].to_list() == [10000, 10000, 5000, 10000]
+    assert accounts["available_funds"].to_list() == [
+        90000 + sign * 15000,
+        90000 + sign * 15000,
+        95000 + sign * 7500,
+        90000 + sign * 15000,
+    ]
+    assert result.metrics["target_intents"] == [t.intent.to_dict() for t in targets]
+
+
+@pytest.mark.parametrize(
+    ("residual", "step", "expected"),
+    [
+        ("keep_cash", 1, (100, 100)),
+        ("largest_remainder", 1, (100, 101)),
+        ("keep_cash", 3, (99, 99)),
+    ],
+)
+def test_target_units_and_residuals(bound_target, residual, step, expected):
+    day = date(2026, 8, 3)
+    intent = portfolio_intent("stocks", day, (("QQQ", 0.1005, None), ("SPY", 0.1007, None)))
+    bound = bound_target(replace(intent, residual=residual), step=step)
+    engine = Engine(
+        DataFeed(prices_df=portfolio_prices((day,), ("QQQ", "SPY"))),
+        InitialTargetStrategy(bound),
+        contract_specs=bound_contracts(bound),
+    )
+    engine.run()
+    assert tuple(engine.broker.positions[a].quantity for a in ("QQQ", "SPY")) == expected
+
+
+@pytest.mark.parametrize(
+    "fault", ["missing", "conflict", "late", "next_day", "stale", "close", "residual"]
+)
+def test_bound_bad_second_leg_never_trades_first_stock(bound_target, fault):
+    day = date(2026, 8, 3)
+    intent = portfolio_intent("stocks", day, (("QQQ", 0.1, None), ("SPY", 0.1007, None)))
+    if fault == "residual":
+        intent = replace(intent, residual=ResidualPolicy.REJECT)
+    intent = replace(intent, decision_time=intent.information_cutoff + timedelta(minutes=1))
+    bound = bound_target(intent)
+    catalog = bound_contracts(bound)
+    bars = portfolio_prices((day,), ("QQQ", "SPY"))
+    if fault == "missing":
+        del catalog["SPY"]
+    elif fault == "conflict":
+        catalog["SPY"] = ContractSpec.from_binding(
+            replace(bound.bindings[1], instrument_id="other")
+        )
+    elif fault == "late":
+        catalog["SPY"] = ContractSpec.from_binding(
+            replace(
+                bound.bindings[1], available_at=intent.information_cutoff + timedelta(seconds=1)
+            )
+        )
+    elif fault in ("next_day", "stale"):
+        bars = bars.with_columns(
+            timestamp=pl.lit(datetime(2026, 8, 4 if fault == "next_day" else 7))
+        )
+    elif fault == "close":
+        bars = bars.with_columns(open=pl.when(pl.col("asset") == "QQQ").then(100.0))
+    engine = Engine(DataFeed(prices_df=bars), InitialTargetStrategy(bound), contract_specs=catalog)
+    with pytest.raises(PreOpenIntentError):
+        engine.run()
+    assert not engine.broker.orders and not engine.broker.positions and not engine.broker.fills
+    assert not engine.broker.get_child_order_intents()
+    assert engine.broker.cash == 100000
+    if fault in ("missing", "conflict", "late"):
+        assert engine.broker.get_target_intents() == ()
+
+
+def test_bound_restart_rechecks_identity_before_adding_any_target(bound_target):
+    bound = bound_target(target_intent())
+    catalog = bound_contracts(bound)
+    source = Engine(DataFeed(prices_df=prices()), NoOpStrategy(), contract_specs=catalog)
+    source.broker.register_target_intent(bound)
+    checkpoint = source.broker.export_target_intent_state()
+    assert checkpoint["targets"] == [bound.to_dict()]
+    wrong = replace(bound.bindings[0], quantity_increment=10)
+    dest = Engine(
+        DataFeed(prices_df=prices()),
+        NoOpStrategy(),
+        contract_specs={"SPY": ContractSpec.from_binding(wrong)},
+    )
+    with pytest.raises(PreOpenIntentError, match="conflicting"):
+        dest.broker.restore_target_intent_state(checkpoint)
+    assert dest.broker.get_target_intents() == ()
+    restored = Engine(
+        DataFeed(prices_df=prices()),
+        InitialTargetStrategy(bound),
+        contract_specs=catalog,
+        target_intent_state=checkpoint,
+    )
+    assert [f.quantity for f in restored.run().fills] == [500]
+
+
+@pytest.mark.parametrize(("sign", "historical"), [(1, False), (-1, False), (1, True)])
+def test_bound_future_pays_only_declared_variation_once(bound_target, sign, historical):
+    bars = prices(bars=4).with_columns(
+        asset=pl.lit("ESU26"),
+        open=4000.0,
+        high=4010.0,
+        low=4000.0,
+        close=pl.Series([4000.0, 4010.0, 4010.0, 4010.0]),
+    )
+    intent = replace(
+        target_intent(),
+        measure=TargetMeasure.QUANTITY,
+        targets=(AssetTarget("ESU26", TargetMeasure.QUANTITY, sign),),
+    )
+    bound = bound_target(intent, multiplier=50)
+    catalog = bound_contracts(bound, margin=15000)
+    events = None
+    if historical:
+        catalog["ESU26"] = replace(catalog["ESU26"], accounting_method="signed_notional")
+    else:
+        events = pl.DataFrame(
+            [
+                {
+                    "timestamp": datetime(2026, 8, 5),
+                    "asset": "ESU26",
+                    "available_at": datetime(2026, 8, 4),
+                    "settlement_price": 4010.0,
+                    "currency": "USD",
+                    "source": "clearing",
+                    "event_id": "payment",
+                    "revision_id": "r1",
+                }
+            ]
+        )
+    engine = Engine(
+        DataFeed(prices_df=bars),
+        InitialTargetStrategy(bound),
+        BacktestConfig(
+            allow_leverage=True,
+            allow_short_selling=True,
+            commission_type=CommissionType.PER_TRADE,
+            commission_per_trade=2,
+        ),
+        contract_specs=catalog,
+        settlement_events=events,
+    )
+    result = engine.run()
+    assert [(f.quantity, f.price, f.commission) for f in result.fills] == [(1, 4000, 2)]
+    assert engine.broker.positions["ESU26"].quantity == sign
+    mark = 99998 + sign * 500
+    assert result.to_equity_dataframe()["equity"].to_list() == [99998, mark, mark, mark]
+    accounts = result.to_portfolio_state_dataframe()
+    if historical:
+        assert accounts["cash"].to_list() == [-100002] * 4
+        return
+    assert accounts["cash"].to_list() == [99998, 99998, mark, mark]
+    assert accounts["net_exposure"].to_list() == [sign * 200000] + [sign * 200500] * 3
+    assert accounts["initial_margin_required"].to_list() == [15000] * 4
+    assert accounts["available_funds"].to_list() == [84998] + [mark - 15000] * 3
+    assert result.to_futures_settlements_dataframe()["cash_delta"].to_list() == [sign * 500]
+
+
+@pytest.mark.parametrize("delay", [0, 180])
+def test_bound_auction_requires_the_exchange_opening_observation(bound_target, delay):
+    bound = bound_target(target_intent())
+    timestamp = datetime(2026, 8, 3, 13, 30, tzinfo=UTC) + timedelta(minutes=delay)
+    bars = prices().with_columns(timestamp=pl.lit(timestamp))
+    feed = DataFeed(
+        prices_df=bars,
+        feed_spec={
+            "calendar": "NYSE",
+            "timezone": "UTC",
+            "data_frequency": "1m",
+            "timestamp_semantics": "event_time",
+        },
+    )
+    engine = Engine(feed, InitialTargetStrategy(bound), contract_specs=bound_contracts(bound))
+    if delay:
+        with pytest.raises(LateAuctionIntentError, match="verified opening"):
+            engine.run()
+        assert not engine.broker.orders
+    else:
+        assert [f.timestamp for f in engine.run().fills] == [timestamp]
+
+
+@pytest.mark.parametrize("fault", ["unbound", "missing_open"])
+def test_bound_rebalance_rejects_unverified_carried_position(bound_target, fault):
+    bound = bound_target(target_intent(session=date(2026, 8, 4)))
+    days = (date(2026, 8, 3), date(2026, 8, 4))
+    bars = portfolio_prices(days, ("QQQ", "SPY"))
+    first = bound_target(portfolio_intent("first", days[0], (("QQQ", 0.5, None),)))
+    catalog = bound_contracts(bound)
+    if fault == "missing_open":
+        catalog.update(bound_contracts(first))
+        bars = bars.filter((pl.col("asset") != "QQQ") | (pl.col("timestamp").dt.date() == days[0]))
+    engine = Engine(DataFeed(prices_df=bars), NoOpStrategy(), contract_specs=catalog)
+    engine.broker.register_target_intent(first if fault == "missing_open" else first.intent)
+    engine.broker.register_target_intent(bound)
+    with pytest.raises(PreOpenIntentError, match="QQQ"):
+        engine.run()
+    assert [f.asset for f in engine.broker.fills] == ["QQQ"]
+    assert engine.broker.cash == 50000
+
+
+@pytest.mark.parametrize("fault", ["multiplier", "alias", "duplicate_delivery", "stripped"])
+def test_bound_contract_cannot_change_units_or_alias_deliveries(bound_target, fault):
+    bound = bound_target(
+        portfolio_intent("roll", date(2026, 8, 3), (("MESU26", 0, None), ("MESZ26", 0.5, None)))
+    )
+    catalog = bound_contracts(bound)
+    early, late = bound.bindings
+    if fault == "multiplier":
+        catalog["MESZ26"].multiplier = 50
+    elif fault == "alias":
+        catalog["MESZ26"] = ContractSpec.from_binding(
+            replace(late, instrument_id=early.instrument_id)
+        )
+    elif fault == "duplicate_delivery":
+        catalog["MESZ26"] = ContractSpec.from_binding(replace(late, expiry=early.expiry))
+    else:
+        engine = Engine(
+            DataFeed(prices_df=prices()),
+            NoOpStrategy(),
+            BacktestConfig(allow_leverage=True),
+            contract_specs=catalog,
+        )
+        with pytest.raises(PreOpenIntentError, match="bound target"):
+            engine.broker.restore_target_intent_state({"targets": [bound.intent.to_dict()]})
+        assert engine.broker.get_target_intents() == ()
+        return
+    with pytest.raises(ValueError, match="instrument"):
+        Broker(allow_leverage=True, contract_specs=catalog)
+
+
+def test_bound_quote_reserves_actual_trade_fee(bound_target):
+    bound = bound_target(target_intent(weight=1))
+    engine = Engine(
+        DataFeed(prices_df=prices()),
+        InitialTargetStrategy(bound),
+        BacktestConfig(commission_type=CommissionType.PER_TRADE, commission_per_trade=5),
+        contract_specs=bound_contracts(bound),
+    )
+    result = engine.run()
+    assert [f.quantity for f in result.fills] == [999]
+    assert engine.broker.cash == 95
+
+
+def test_bound_second_control_failure_leaves_no_pending_first_order(bound_target):
+    from ml4t.backtest.controls import OrderConstraints, TradingControlViolation
+
+    day = date(2026, 8, 3)
+    bound = bound_target(portfolio_intent("pair", day, (("QQQ", 0.1, None), ("SPY", 0.1, None))))
+    engine = Engine(
+        DataFeed(prices_df=portfolio_prices((day,), ("QQQ", "SPY"))),
+        InitialTargetStrategy(bound),
+        contract_specs=bound_contracts(bound),
+    )
+    engine.broker.register_trading_control(OrderConstraints(blocked_assets=frozenset({"SPY"})))
+    with pytest.raises(TradingControlViolation):
+        engine.run()
+    assert not engine.broker.orders and not engine.broker.fills
+    assert not engine.broker.get_child_order_intents()
+
+
+def test_bound_order_control_uses_observed_open_instead_of_later_close(bound_target):
+    from ml4t.backtest.controls import OrderConstraints
+
+    bound = bound_target(target_intent())
+    engine = Engine(
+        DataFeed(prices_df=prices()),
+        InitialTargetStrategy(bound),
+        contract_specs=bound_contracts(bound),
+    )
+    engine.broker.register_trading_control(OrderConstraints(max_order_notional=50000))
+    assert [f.price for f in engine.run().fills] == [100]
+
+
+def opening_liquidity_engine(
+    bound_target,
+    *,
+    event,
+    volume=10000.0,
+    ask=800.0,
+    weight=0.5,
+    participation=0.1,
+    step=1,
+    slippage=SlippageType.NONE,
+    partial=True,
+):
+    bars = prices(volume=volume).with_columns(
+        bid=99.0, ask=101.0, bid_size=100.0, ask_size=pl.lit(ask, dtype=pl.Float64)
+    )
+    spec = {"timestamp_semantics": "session_label", "data_frequency": "daily"}
+    if event:
+        bars = bars.with_columns(timestamp=pl.lit(datetime(2026, 8, 3, 13, 30, tzinfo=UTC)))
+        spec = {
+            "calendar": "NYSE",
+            "timezone": "UTC",
+            "data_frequency": "1m",
+            "timestamp_semantics": "event_time",
+        }
+    feed = DataFeed(
+        prices_df=bars,
+        feed_spec=spec,
+        bid_col="bid",
+        ask_col="ask",
+        bid_size_col="bid_size",
+        ask_size_col="ask_size",
+    )
+    config = BacktestConfig(allow_short_selling=True, slippage_type=slippage)
+    bound = bound_target(target_intent(weight=weight), step=step)
+    return Engine(
+        feed,
+        InitialTargetStrategy(bound),
+        config,
+        execution_policy=replace(
+            default_execution_policy(config),
+            liquidity_fraction=participation,
+            allow_partial_fills=partial,
+        ),
+        contract_specs=bound_contracts(bound),
+    )
+
+
+@pytest.mark.parametrize("volume", [1.0, 10000.0])
+def test_bound_daily_volume_and_quotes_are_unknown_at_the_open(bound_target, volume):
+    engine = opening_liquidity_engine(bound_target, event=False, volume=volume, participation=1.0)
+    (fill,) = engine.run().fills
+    assert (fill.quantity, fill.price, fill.reference_price, fill.commission) == (500, 100, 100, 0)
+    assert (fill.available_size, fill.bid_size, fill.ask_size, fill.quote_mid_price) == (None,) * 4
+
+
+@pytest.mark.parametrize(
+    "event,ask", [(False, 800.0), (True, None), (True, -1.0), (True, float("nan"))]
+)
+def test_bound_participation_rejects_ambiguous_size_before_orders(bound_target, event, ask):
+    engine = opening_liquidity_engine(bound_target, event=event, ask=ask)
+    with pytest.raises(UnsupportedPreOpenPolicyError, match="opening quote size"):
+        engine.run()
+    assert not engine.broker.orders and not engine.broker.fills and engine.broker.cash == 100000
+
+
+@pytest.mark.parametrize("volume", [1.0, 10000.0])
+@pytest.mark.parametrize("weight,size", [(0.5, 800), (-0.5, 100)])
+def test_bound_participation_uses_opening_quote_side(bound_target, volume, weight, size):
+    engine = opening_liquidity_engine(bound_target, event=True, volume=volume, weight=weight)
+    (fill,) = engine.run().fills
+    assert (fill.quantity, fill.available_size) == (size * 0.1, size)
+    (outcome,) = engine.broker.get_intent_reconciliations()
+    assert outcome.outcome is IntentOutcome.PARTIAL
+    assert not engine.broker.pending_orders
+
+
+def test_bound_zero_ask_cancels_without_falling_back_to_volume(bound_target):
+    engine = opening_liquidity_engine(bound_target, event=True, ask=0.0)
+    assert not engine.run().fills
+    assert not engine.broker.pending_orders and engine.broker.cash == 100000
+
+
+@pytest.mark.parametrize("options", [{"step": 3}, {"partial": False}])
+def test_bound_participation_rejects_incompatible_partial_policy(bound_target, options):
+    engine = opening_liquidity_engine(bound_target, event=True, **options)
+    with pytest.raises(UnsupportedPreOpenPolicyError, match="[Pp]artial"):
+        engine.run()
+    assert not engine.broker.orders
+
+
+def test_bound_daily_volume_impact_cannot_use_the_completed_session(bound_target):
+    engine = opening_liquidity_engine(
+        bound_target, event=False, participation=1.0, slippage=SlippageType.VOLUME_BASED
+    )
+    with pytest.raises(UnsupportedPreOpenPolicyError, match="impact"):
+        engine.run()
+    assert not engine.broker.orders
