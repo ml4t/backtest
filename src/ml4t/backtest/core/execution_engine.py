@@ -632,41 +632,22 @@ class ExecutionEngine:
                     broker.gatekeeper.validate_order_with_code(order, fill_price)
                 )
 
-            insufficient_cash = "insufficient" in rejection_reason.lower()
-            if valid:
-                fully_filled = fill.execute_fill(order, fill_price, use_open=use_open)
-                if fully_filled:
-                    filled_orders.append(order)
-                    self.orders.partial_quantities.pop(order.order_id, None)
-                else:
-                    fill.update_partial_order(order)
-            elif not broker.reject_on_insufficient_cash and insufficient_cash:
-                if broker.partial_fills_allowed and fill.try_partial_fill(
-                    order, fill_price, use_open=use_open
+            if not valid:
+                insufficient_cash = "insufficient" in rejection_reason.lower()
+                if not insufficient_cash or not fill.constrain_to_affordable_quantity(
+                    order, fill_price, allow_rebalance=broker.reject_on_insufficient_cash
                 ):
-                    filled_orders.append(order)
-                    self.orders.partial_quantities.pop(order.order_id, None)
-                else:
-                    # Permissive mode: silently skip unaffordable orders for this cycle
-                    # by cancelling them instead of keeping them pending forever.
-                    order.status = OrderStatus.CANCELLED
-            elif insufficient_cash and (
-                broker.partial_fills_allowed
-                or (order.rebalance_id is not None and broker.share_type.value == "integer")
-            ):
-                if fill.try_partial_fill(order, fill_price, use_open=use_open):
-                    filled_orders.append(order)
-                    self.orders.partial_quantities.pop(order.order_id, None)
-                else:
-                    order.reject(
-                        rejection_reason,
-                        rejection_code or "order_validation_failed",
-                    )
+                    if insufficient_cash and not broker.reject_on_insufficient_cash:
+                        order.status = OrderStatus.CANCELLED
+                    else:
+                        order.reject(rejection_reason, rejection_code or "order_validation_failed")
+                    return
+
+            if fill.execute_fill(order, fill_price, use_open=use_open):
+                filled_orders.append(order)
+                self.orders.partial_quantities.pop(order.order_id, None)
             else:
-                order.reject(
-                    rejection_reason,
-                    rejection_code or "order_validation_failed",
-                )
+                fill.update_partial_order(order)
 
     def _use_simple_next_bar_cash_check(self, order, use_open: bool) -> bool:
         broker = self.broker

@@ -172,10 +172,8 @@ class OrderBook:
             order.reject("Instrument was converted by a corporate action", "instrument_converted")
             return order
 
-        # Immediate fill: same-bar market orders fill during submit_order()
-        # instead of being queued for later _process_orders(). Each order
-        # validates against real cash (no shadow), matching LEAN's atomic
-        # SetHoldings() model.
+        # Immediate orders validate against real cash at submission. Only
+        # the unfilled remainder can enter the queue for later observations.
         if self._should_fill_immediately(order, options):
             return self._fill_immediately(order)
 
@@ -231,7 +229,7 @@ class OrderBook:
         Validates entries against real cash via the gatekeeper (single
         validation, no shadow), then executes the fill. Exits always pass.
 
-        Returns the order with status FILLED or REJECTED.
+        A liquidity limit can leave some or all of the order pending.
         """
         broker = self.broker
         fill = self.fill_engine
@@ -261,56 +259,25 @@ class OrderBook:
         if not fill.constrain_locked_short_cover(order, fill_price):
             return order
 
-        # Determine if this is an exit (reduces existing position)
-        is_exit = self._is_exit_order(order)
+        if not self._is_exit_order(order) and not broker.skip_cash_validation:
+            valid, rejection_reason, rejection_code = broker.gatekeeper.validate_order_with_code(
+                order, fill_price
+            )
+            if not valid and not (
+                "insufficient" in rejection_reason.lower()
+                and fill.constrain_to_affordable_quantity(order, fill_price)
+            ):
+                order.reject(rejection_reason, rejection_code or "order_validation_failed")
+                return order
 
-        if is_exit:
-            # Exits always fill (they free capital)
-            fully_filled = fill.execute_fill(order, fill_price)
-            if fully_filled:
-                self.orders.partial_quantities.pop(order.order_id, None)
-            else:
-                fill.update_partial_order(order)
-        else:
-            # Entries: validate against real cash via gatekeeper
-            if not broker.skip_cash_validation:
-                valid, rejection_reason, rejection_code = (
-                    broker.gatekeeper.validate_order_with_code(order, fill_price)
-                )
-                if not valid:
-                    allow_rebalance_partial = (
-                        order.rebalance_id is not None and broker.share_type.value == "integer"
-                    )
-                    if broker.partial_fills_allowed and "insufficient" in rejection_reason.lower():
-                        if not fill.try_partial_fill(order, fill_price):
-                            order.reject(
-                                rejection_reason,
-                                rejection_code or "order_validation_failed",
-                            )
-                            return order
-                        self.orders.partial_quantities.pop(order.order_id, None)
-                        return order
-                    if allow_rebalance_partial and "insufficient" in rejection_reason.lower():
-                        if not fill.try_partial_fill(order, fill_price):
-                            order.reject(
-                                rejection_reason,
-                                rejection_code or "order_validation_failed",
-                            )
-                            return order
-                        self.orders.partial_quantities.pop(order.order_id, None)
-                        return order
-                    order.reject(
-                        rejection_reason,
-                        rejection_code or "order_validation_failed",
-                    )
-                    return order
-
-            fully_filled = fill.execute_fill(order, fill_price)
-            if fully_filled:
-                self.orders.partial_quantities.pop(order.order_id, None)
-            else:
-                fill.update_partial_order(order)
-
+        if fill.execute_fill(order, fill_price):
+            self.orders.partial_quantities.pop(order.order_id, None)
+        elif order.status is OrderStatus.PENDING:
+            fill.update_partial_order(order)
+            # The ordinary same-bar pass must not reconsider this submission.
+            order._eligible_from = self.market.time
+            order._eligible_on_boundary = False
+            self.orders.pending.append(order)
         return order
 
     def _is_exit_order(self, order: Order) -> bool:
