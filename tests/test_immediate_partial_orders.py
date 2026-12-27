@@ -183,7 +183,28 @@ def test_volume_limit_preserves_only_affordable_shares(
     (order,) = engine.broker.get_orders()
     assert [(f.timestamp, f.quantity) for f in result.fills] == [(SUBMIT, 90), (LATER, later_fill)]
     assert engine.broker.cash == pytest.approx(cash)
+    assert order.requested_quantity == requested
+    assert order.filled_quantity == 90 + later_fill
     assert order.status is (OrderStatus.PENDING if pending else OrderStatus.FILLED)
     assert [o.quantity for o in engine.broker.get_pending_orders()] == (
         [pending] if pending else []
     )
+
+
+def test_immediate_remainder_is_not_revalidated_against_same_bar_cash():
+    class Buyer(Strategy):
+        def on_data(self, timestamp, data, context, broker):
+            if timestamp == SUBMIT:
+                broker.submit_order("A", 99)
+                # The extra share puts the remainder just over budget at 100.
+                broker.submit_order("A", 1)
+
+    engine = _engine(Buyer(), later_price=99.0, later_volume=89)
+    result = engine.run()
+    assert [(f.timestamp, f.quantity) for f in result.fills] == [
+        (SUBMIT, 10),
+        (SUBMIT, 1),
+        (LATER, 89),
+    ]
+    assert engine.broker.cash == pytest.approx(79)
+    assert engine.broker.get_position("A").quantity == 100
