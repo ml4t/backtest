@@ -1785,39 +1785,39 @@ def test_order_trace_preserves_native_identity_and_account_after_artifact_round_
     assert trace["account"]["cash"] == 100_000 - fill["quantity"] * fill["price"]
 
 
-def test_bound_restart_requires_specs_instrument_support():
+def test_serialized_terms_require_a_verified_binding_and_supported_reader():
     import ml4t.specs as specs
 
+    terms = {
+        "asset": "SPY",
+        "instrument_id": "catalog-SPY",
+        "instrument_type": "equity",
+        "exchange": "XNAS",
+        "currency": "USD",
+        "multiplier": 1.0,
+        "tick_size": 0.01,
+        "quantity_increment": 1.0,
+        "available_at": "2026-07-01T00:00:00+00:00",
+        "expiry": None,
+        "root": None,
+    }
+    with pytest.raises(ValueError, match="instrument binding"):
+        ContractSpec("SPY", binding=terms)
+    payload = {"version": 1, "intent": target_intent().to_dict(), "bindings": [terms]}
     if hasattr(specs, "size_target_orders"):
-        pytest.skip("checks compatibility with the original Specs contract")
-    broker = Engine(DataFeed(prices_df=prices()), NoOpStrategy()).broker
-    with pytest.raises(UnsupportedPreOpenPolicyError, match="ml4t-specs"):
-        broker.restore_target_intent_state(
-            {
-                "targets": [
-                    {
-                        "version": 1,
-                        "intent": target_intent().to_dict(),
-                        "bindings": [
-                            {
-                                "asset": "SPY",
-                                "instrument_id": "catalog-SPY",
-                                "instrument_type": "equity",
-                                "exchange": "XNAS",
-                                "currency": "USD",
-                                "multiplier": 1.0,
-                                "tick_size": 0.01,
-                                "quantity_increment": 1.0,
-                                "available_at": "2026-07-01T00:00:00+00:00",
-                                "expiry": None,
-                                "root": None,
-                            }
-                        ],
-                    }
-                ]
-            }
-        )
-    assert broker.get_target_intents() == ()
+        binding = specs.InstrumentBinding.from_mapping(terms)
+        broker = Engine(
+            DataFeed(prices_df=prices()),
+            NoOpStrategy(),
+            contract_specs={"SPY": ContractSpec.from_binding(binding)},
+        ).broker
+        broker.restore_target_intent_state({"targets": [payload]})
+        assert broker.get_target_intents() == (target_intent(),)
+    else:
+        broker = Engine(DataFeed(prices_df=prices()), NoOpStrategy()).broker
+        with pytest.raises(UnsupportedPreOpenPolicyError, match="ml4t-specs"):
+            broker.restore_target_intent_state({"targets": [payload]})
+        assert broker.get_target_intents() == ()
 
 
 @pytest.fixture
