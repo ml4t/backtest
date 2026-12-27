@@ -248,6 +248,13 @@ config = BacktestConfig(
 )
 ```
 
+With `immediate_fill=True`, the broker tries to fill a market order during
+`submit_order()`. If a volume limit allows 10 of 25 requested shares, the order
+stays in `broker.get_orders(pending_only=True)` with `filled_quantity=10` and
+`quantity=15`. Use `broker.cancel_order(order.order_id)` to cancel those 15 shares.
+Otherwise the broker can try again at a later timestamp. When cash limits also
+apply, only the affordable part of the order can carry forward.
+
 ### Execution Price
 
 The `execution_price` parameter controls which price source is used for market order fills:
