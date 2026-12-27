@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import fields, replace
 from datetime import UTC, date, datetime, timedelta
 
@@ -1821,7 +1822,8 @@ def test_bound_restart_requires_specs_instrument_support():
 
 @pytest.fixture
 def bound_target():
-    pytest.importorskip("ml4t.specs.sizing")
+    if os.environ.get("ML4T_REQUIRE_BOUND_TARGETS") != "1":
+        pytest.importorskip("ml4t.specs.sizing")
     from ml4t.specs import BoundTargetIntent, InstrumentBinding
 
     def make(intent, *, step=1, multiplier=5):
@@ -1921,7 +1923,9 @@ def test_target_units_and_residuals(bound_target, residual, step, expected):
     assert tuple(engine.broker.positions[a].quantity for a in ("QQQ", "SPY")) == expected
 
 
-@pytest.mark.parametrize("fault", ["missing", "conflict", "late", "stale", "close", "residual"])
+@pytest.mark.parametrize(
+    "fault", ["missing", "conflict", "late", "next_day", "stale", "close", "residual"]
+)
 def test_bound_bad_second_leg_never_trades_first_stock(bound_target, fault):
     day = date(2026, 8, 3)
     intent = portfolio_intent("stocks", day, (("QQQ", 0.1, None), ("SPY", 0.1007, None)))
@@ -1943,8 +1947,10 @@ def test_bound_bad_second_leg_never_trades_first_stock(bound_target, fault):
                 bound.bindings[1], available_at=intent.information_cutoff + timedelta(seconds=1)
             )
         )
-    elif fault == "stale":
-        bars = bars.with_columns(timestamp=pl.lit(datetime(2026, 8, 7)))
+    elif fault in ("next_day", "stale"):
+        bars = bars.with_columns(
+            timestamp=pl.lit(datetime(2026, 8, 4 if fault == "next_day" else 7))
+        )
     elif fault == "close":
         bars = bars.with_columns(open=pl.when(pl.col("asset") == "QQQ").then(100.0))
     engine = Engine(DataFeed(prices_df=bars), InitialTargetStrategy(bound), contract_specs=catalog)

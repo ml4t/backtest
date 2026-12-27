@@ -93,6 +93,38 @@ scheduled target uses the same method from an earlier event with a future
 `effective_session`. Same-session registration from `on_data()` is rejected because that callback
 has already observed information after the opening phase.
 
+### Verify instrument units before opening orders
+
+For a portable stock or dated futures target, use a Specs build that exposes
+`InstrumentBinding`, `BoundTargetIntent` and `size_target_orders`. The
+[tested Specs revision](https://github.com/ml4t/specs/commit/3b0db9d9e73232c23dddb0298c082e04764620e7)
+provides these APIs. The released Specs 0.2.1 package supports the original
+`CanonicalTargetIntent` path. It cannot restore a bound target.
+
+Build the Engine's `contract_specs` from an independent catalog. For example, map the
+dated contract key `"MESU26"` to `ContractSpec.from_binding(catalog["MESU26"], margin=5000)`.
+In `on_prepare`, pass `BoundTargetIntent(intent, bindings)` to `broker.register_target_intent`.
+Supply one binding per target, including a zero target for each position to close.
+The returned intent and the order trace remain canonical. The broker's
+`export_target_intent_state()` retains the complete binding for validation on restore.
+
+Backtest checks the instrument identity, expiry, currency, multiplier, price tick and
+quantity increment against the catalog at registration and before ordering. Each holding
+also needs eligible terms and an observed opening price. Use daily session bars with an
+explicit open, or intraday events at the exchange calendar's opening instant.
+A missing open, a late first event or an unverified holding stops the target before orders.
+Fractional quantities need a fractional account. Partial fills require integer trading
+with unit increments.
+
+A 50% target on 100,000 of equity at 5,000 with a point value of 5 targets two contracts
+before costs. The next identical decision trades zero when equity and price are unchanged.
+Sizing uses opening liquidation value and reserves entry costs on new units. Margin
+requirements and scheduled variation payments stay with the broker. To replay a historical
+signed-notional run, explicitly set `accounting_method="signed_notional"` on its contract
+specification.
+
+### Position rules for opening targets
+
 Targets support two position-rule declaration modes. If no `AssetTarget` declares a policy, the
 intent-level `position_rule_policy_id` applies to every asset and the existing single-rule
 registration remains valid. If any target declares a policy, each target's declaration is
