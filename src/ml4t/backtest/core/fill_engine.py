@@ -179,7 +179,16 @@ class FillEngine:
 
         return max(0.0, free_cash / unit_cost)
 
-    def try_partial_fill(self, order, fill_price: float, *, use_open: bool = False) -> bool:
+    def constrain_to_affordable_quantity(
+        self, order: Order, fill_price: float, *, allow_rebalance: bool = True
+    ) -> bool:
+        """Cap the outstanding request before applying execution limits."""
+        if not self.broker.partial_fills_allowed and not (
+            allow_rebalance
+            and order.rebalance_id is not None
+            and self.broker.share_type is ShareType.INTEGER
+        ):
+            return False
         max_shares = self.get_max_affordable_quantity(order, fill_price)
 
         if self.broker.share_type == ShareType.INTEGER:
@@ -189,7 +198,9 @@ class FillEngine:
             return False
 
         order.quantity = max_shares
-        return bool(self.execute_fill(order, fill_price, use_open=use_open))
+        # A prior volume remainder must not override the new cash cap.
+        self.orders.partial_quantities.pop(order.order_id, None)
+        return True
 
     def constrain_locked_short_cover(self, order, fill_price: float) -> bool:
         """Apply locked-cash affordability before any short-cover fill path."""

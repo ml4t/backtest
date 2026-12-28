@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
+from zoneinfo import ZoneInfo
 
 from ml4t.specs import (
     BarPathPolicy,
@@ -26,6 +29,7 @@ from ml4t.specs import (
     SessionPolicy,
     TargetMeasure,
     TimeInForce,
+    TimestampSemantics,
 )
 from ml4t.specs import OrderSide as SpecOrderSide
 from ml4t.specs import OrderType as SpecOrderType
@@ -34,14 +38,17 @@ from .calendar import get_schedule
 from .config import (
     BacktestConfig,
     CommissionType,
+    DataFrequency,
     ExecutionPrice,
     ShareType,
     SlippageType,
 )
 from .core.shared import SubmitOrderOptions
+from .execution.impact import NoImpact
 from .execution.limits import VolumeParticipationLimit
-from .models import AssetSlippage, calculate_slippage, quote_commission
+from .models import AssetSlippage, FixedSlippage, NoSlippage, PercentageSlippage, SpreadSlippage
 from .sessions import session_date_for_timestamp
+from .spec_bridge import BoundTargetIntent, InstrumentBinding, size_target_orders
 from .types import OrderSide, OrderStatus, OrderType
 
 if TYPE_CHECKING:
@@ -187,6 +194,7 @@ class _PreOpenTransactionState:
     """Constant-size checkpoint for append-only callback registrations."""
 
     targets_length: int
+    bound_targets_length: int
     target_by_session_asset_length: int
     idempotency_length: int
     position_rules_length: int
@@ -240,6 +248,8 @@ class PreOpenTargetManager:
         account: AccountState,
         market: MarketState,
         ledger: PortfolioLedger,
+        catalog: dict[str, InstrumentBinding],
+        quote_cost: Callable[[str, float], float],
         calendar: str | None,
         timezone: str | None = None,
         session_start_time: str | None = None,
@@ -250,6 +260,9 @@ class PreOpenTargetManager:
         self.account = account
         self.market = market
         self.ledger = ledger
+        self._catalog = MappingProxyType(catalog)
+        self.quote_cost = quote_cost
+        self._bound_targets: dict[str, BoundTargetIntent] = {}
         self.policy = policy
         self.lifecycle_version = lifecycle_version
         self.calendar = calendar
@@ -313,14 +326,59 @@ class PreOpenTargetManager:
         """Return the number of retained target-rule reconciliation records."""
         return len(self._target_rule_reconciliations)
 
+    def _validate_target(
+        self, target: CanonicalTargetIntent | BoundTargetIntent
+    ) -> tuple[CanonicalTargetIntent, BoundTargetIntent | None]:
+        if isinstance(target, CanonicalTargetIntent):
+            if any(t.asset in self._catalog for t in target.targets):
+                raise PreOpenIntentError("A bound contract requires a bound target")
+            return target, None
+        if BoundTargetIntent is None or size_target_orders is None:
+            raise UnsupportedPreOpenPolicyError(
+                "Bound targets require ml4t-specs with target sizing support"
+            )
+        if not isinstance(target, BoundTargetIntent):
+            raise TypeError("Expected a canonical or bound target")
+        intent = target.intent
+        try:
+            target.validate_against(
+                self._catalog, as_of=intent.decision_time, session=intent.effective_session
+            )
+        except ValueError as exc:
+            raise PreOpenIntentError(str(exc)) from exc
+        if self.policy.opening_auction is not ExecutionBehavior.CLIENT:
+            raise UnsupportedPreOpenPolicyError("Bound targets require client opening execution")
+        for binding in target.bindings:
+            if self._catalog[binding.asset].available_at > intent.information_cutoff:
+                raise PreOpenIntentError(f"{binding.asset} catalog unavailable at cutoff")
+            if (
+                self.broker.share_type is ShareType.INTEGER
+                and not binding.quantity_increment.is_integer()
+            ):
+                raise UnsupportedPreOpenPolicyError(
+                    "Fractional increments require fractional shares"
+                )
+            if (
+                binding.quantity_increment != 1 or self.broker.share_type is ShareType.FRACTIONAL
+            ) and (
+                self.policy.liquidity_fraction < 1
+                or self.broker.execution_limits is not None
+                or self.broker.partial_fills_allowed
+            ):
+                raise UnsupportedPreOpenPolicyError(
+                    "Partial fills cannot guarantee the quantity increment"
+                )
+        return intent, target
+
     def register(
         self,
-        intent: CanonicalTargetIntent,
+        intent: CanonicalTargetIntent | BoundTargetIntent,
         *,
         position_rules: PositionRule | Mapping[str, PositionRule] | None = None,
         active_phase: LifecyclePhase | None = None,
     ) -> CanonicalTargetIntent:
         """Accept one idempotent target without reading feed prices."""
+        intent, bound = self._validate_target(intent)
         if intent.lifecycle_version is not self.lifecycle_version:
             raise UnsupportedPreOpenPolicyError(
                 f"target lifecycle {intent.lifecycle_version.value!r} does not match engine "
@@ -406,7 +464,7 @@ class PreOpenTargetManager:
         existing_id = self._idempotency.get(intent.idempotency_key)
         if existing_id is not None:
             existing = self._targets[existing_id]
-            if existing != intent:
+            if existing != intent or self._bound_targets.get(existing_id) != bound:
                 raise PreOpenIntentError(
                     f"idempotency key {intent.idempotency_key!r} identifies a different target"
                 )
@@ -440,6 +498,8 @@ class PreOpenTargetManager:
             )
         for policy_id, rules in policy_registrations.items():
             self.register_position_rule_policy(policy_id, rules)
+        if bound is not None:
+            self._bound_targets[intent.intent_id] = bound
         self._targets[intent.intent_id] = intent
         self._target_by_session_asset.update(
             ((intent.effective_session, asset), intent.intent_id) for asset in assets
@@ -483,46 +543,94 @@ class PreOpenTargetManager:
                     f"target {intent.intent_id!r} decision and information cutoff must precede "
                     f"opening {opening_time.isoformat()}"
                 )
-            children = self._lower(intent)
-            opening_limits = self.broker.execution_limits
-            if opening_limits is None and self.policy.liquidity_fraction < 1.0:
-                opening_limits = VolumeParticipationLimit(
-                    max_participation=self.policy.liquidity_fraction
-                )
-            validated_children: list[tuple[CanonicalChildOrderIntent, OrderSide]] = []
-            for child in children:
-                side = OrderSide.BUY if child.side is SpecOrderSide.BUY else OrderSide.SELL
-                available_size = self.broker.get_available_size(child.asset, side)
-                policy_fill = child.quantity
-                if self.policy.liquidity_fraction < 1.0 and available_size is not None:
-                    policy_fill = min(
-                        child.quantity,
-                        available_size * self.policy.liquidity_fraction,
-                    )
-                if self.broker.share_type is ShareType.INTEGER:
-                    policy_fill = float(int(policy_fill))
-                actual_fill = child.quantity
-                if opening_limits is not None:
-                    actual_fill = opening_limits.calculate(
-                        child.quantity,
-                        available_size,
-                        self.market.opens[child.asset],
-                    ).fillable_quantity
-                    if self.broker.share_type is ShareType.INTEGER:
-                        actual_fill = float(int(actual_fill))
-                if not math.isclose(actual_fill, policy_fill, abs_tol=1e-12):
-                    raise UnsupportedPreOpenPolicyError(
-                        f"execution limits allow {actual_fill:g} units for {child.asset}, but "
-                        f"execution policy {self.policy.policy_id!r} declares {policy_fill:g}"
-                    )
-                if not self.policy.allow_partial_fills and child.quantity > actual_fill:
-                    raise UnsupportedPreOpenPolicyError(
-                        f"target {intent.intent_id!r} requires a partial opening fill for "
-                        f"{child.asset}, but policy {self.policy.policy_id!r} disallows it"
-                    )
-                validated_children.append((child, side))
+            bound = intent.intent_id in self._bound_targets
+            with self._opening_market(bound):
+                self._execute_opening(intent, opening_time, timestamp, bound)
+            self._processed_targets.add(intent.intent_id)
+            self._reconcile_target_rules(intent, timestamp)
+            self.reconcile(timestamp, target_intent_id=intent.intent_id)
 
-            order_ids: set[str] = set()
+    @contextmanager
+    def _opening_market(self, bound: bool) -> Iterator[None]:
+        """Hide completed-bar inputs during bound sizing, submission and fills."""
+        if not bound:
+            yield
+            return
+        market = self.market
+        prices, volumes = market.prices, market.volumes
+        bids, asks, mids = market.bids, market.asks, market.mids
+        bid_sizes, ask_sizes = market.bid_sizes, market.ask_sizes
+        market.prices, market.volumes = market.opens, {}
+        if self.timestamp_semantics != TimestampSemantics.EVENT_TIME:
+            market.bids, market.asks, market.mids = {}, {}, {}
+            market.bid_sizes, market.ask_sizes = {}, {}
+        try:
+            yield
+        finally:
+            market.prices, market.volumes = prices, volumes
+            market.bids, market.asks, market.mids = bids, asks, mids
+            market.bid_sizes, market.ask_sizes = bid_sizes, ask_sizes
+
+    def _execute_opening(
+        self,
+        intent: CanonicalTargetIntent,
+        opening_time: datetime,
+        timestamp: datetime,
+        bound: bool,
+    ) -> None:
+        children = self._lower(intent, opening_time, timestamp)
+        opening_limits = self.broker.execution_limits
+        if opening_limits is None and self.policy.liquidity_fraction < 1.0:
+            opening_limits = VolumeParticipationLimit(
+                max_participation=self.policy.liquidity_fraction
+            )
+        validated_children: list[tuple[CanonicalChildOrderIntent, OrderSide]] = []
+        for child in children:
+            side = OrderSide.BUY if child.side is SpecOrderSide.BUY else OrderSide.SELL
+            available_size = self.broker.get_available_size(child.asset, side)
+            if (
+                bound
+                and opening_limits is not None
+                and (
+                    available_size is None
+                    or not math.isfinite(available_size)
+                    or available_size < 0
+                )
+            ):
+                raise UnsupportedPreOpenPolicyError(
+                    f"Participation requires an observed opening quote size for {child.asset}"
+                )
+            policy_fill = child.quantity
+            if self.policy.liquidity_fraction < 1.0 and available_size is not None:
+                policy_fill = min(
+                    child.quantity,
+                    available_size * self.policy.liquidity_fraction,
+                )
+            if self.broker.share_type is ShareType.INTEGER:
+                policy_fill = float(int(policy_fill))
+            actual_fill = child.quantity
+            if opening_limits is not None:
+                actual_fill = opening_limits.calculate(
+                    child.quantity,
+                    available_size,
+                    self.market.opens[child.asset],
+                ).fillable_quantity
+                if self.broker.share_type is ShareType.INTEGER:
+                    actual_fill = float(int(actual_fill))
+            if not math.isclose(actual_fill, policy_fill, abs_tol=1e-12):
+                raise UnsupportedPreOpenPolicyError(
+                    f"execution limits allow {actual_fill:g} units for {child.asset}, but "
+                    f"execution policy {self.policy.policy_id!r} declares {policy_fill:g}"
+                )
+            if not self.policy.allow_partial_fills and child.quantity > actual_fill:
+                raise UnsupportedPreOpenPolicyError(
+                    f"target {intent.intent_id!r} requires a partial opening fill for "
+                    f"{child.asset}, but policy {self.policy.policy_id!r} disallows it"
+                )
+            validated_children.append((child, side))
+
+        submitted = {}
+        with self.broker._opening_submissions():
             for child, side in validated_children:
                 order = self.broker.submit_order(
                     child.asset,
@@ -538,34 +646,33 @@ class PreOpenTargetManager:
                     ),
                 )
                 if order is not None:
-                    self._order_by_child[child.child_intent_id] = order.order_id
-                    self._active_children.add(child.child_intent_id)
-                    order_ids.add(order.order_id)
-            if order_ids:
-                original_limits = self.broker.execution_limits
-                self.broker.execution_limits = opening_limits
-                try:
-                    self.broker._process_orders(use_open=True, order_ids=order_ids)
-                finally:
-                    self.broker.execution_limits = original_limits
-                for order_id in order_ids:
-                    order = self.broker.get_order(order_id)
-                    if order is not None and order.status is OrderStatus.PENDING:
-                        self.broker.cancel_order(order_id)
-                nonterminal = [
-                    order_id
-                    for order_id in order_ids
-                    if (order := self.broker.get_order(order_id)) is None
-                    or order.status is OrderStatus.PENDING
-                ]
-                if nonterminal:
-                    raise RuntimeError(
-                        "opening-auction child orders must be terminal after the OPG cancel sweep: "
-                        + ", ".join(sorted(nonterminal))
-                    )
-            self._processed_targets.add(intent.intent_id)
-            self._reconcile_target_rules(intent, timestamp)
-            self.reconcile(timestamp, target_intent_id=intent.intent_id)
+                    submitted[child.child_intent_id] = order.order_id
+        self._children.update((child.child_intent_id, child) for child in children)
+        self._order_by_child.update(submitted)
+        self._active_children.update(submitted)
+        order_ids = set(submitted.values())
+        if order_ids:
+            original_limits = self.broker.execution_limits
+            self.broker.execution_limits = opening_limits
+            try:
+                self.broker._process_orders(use_open=True, order_ids=order_ids)
+            finally:
+                self.broker.execution_limits = original_limits
+            for order_id in order_ids:
+                order = self.broker.get_order(order_id)
+                if order is not None and order.status is OrderStatus.PENDING:
+                    self.broker.cancel_order(order_id)
+            nonterminal = [
+                order_id
+                for order_id in order_ids
+                if (order := self.broker.get_order(order_id)) is None
+                or order.status is OrderStatus.PENDING
+            ]
+            if nonterminal:
+                raise RuntimeError(
+                    "opening-auction child orders must be terminal after the OPG cancel sweep: "
+                    + ", ".join(sorted(nonterminal))
+                )
 
     def reconcile(self, timestamp: datetime, *, target_intent_id: str | None = None) -> None:
         """Record current child outcomes after observed opening fills."""
@@ -625,7 +732,10 @@ class PreOpenTargetManager:
     def to_state(self) -> dict[str, Any]:
         """Serialize target state for restart without duplicating accepted intent."""
         return {
-            "targets": [intent.to_dict() for intent in self.targets],
+            "targets": [
+                self._bound_targets.get(intent.intent_id, intent).to_dict()
+                for intent in self.targets
+            ],
             "children": [child.to_dict() for child in self.children],
             "order_by_child": dict(self._order_by_child),
             "processed_targets": sorted(self._processed_targets),
@@ -669,12 +779,24 @@ class PreOpenTargetManager:
                 "post-opening target intent state cannot be restored without a complete broker "
                 f"checkpoint, which Engine does not support: {names}"
             )
-        restored_targets = tuple(
-            CanonicalTargetIntent.from_mapping(raw) for raw in state.get("targets", ())
-        )
-        for intent in restored_targets:
+        targets = {}
+        bound_targets = {}
+        for raw in state.get("targets", ()):
+            if "bindings" in raw or "intent" in raw:
+                if BoundTargetIntent is None or size_target_orders is None:
+                    raise UnsupportedPreOpenPolicyError(
+                        "Bound targets require ml4t-specs with target sizing support"
+                    )
+                saved = BoundTargetIntent.from_mapping(raw)
+            else:
+                saved = CanonicalTargetIntent.from_mapping(raw)
+            intent, bound = self._validate_target(saved)
             self._validate_residual_policy(intent)
-        targets = {intent.intent_id: intent for intent in restored_targets}
+            if intent.intent_id in targets:
+                raise PreOpenIntentError("Duplicate target in restart state")
+            targets[intent.intent_id] = intent
+            if bound is not None:
+                bound_targets[intent.intent_id] = bound
         restored_children = (
             CanonicalChildOrderIntent.from_mapping(raw) for raw in state.get("children", ())
         )
@@ -720,6 +842,7 @@ class PreOpenTargetManager:
             target_rule_by_intent_asset[key] = record
 
         self._targets.update(targets)
+        self._bound_targets.update(bound_targets)
         self._target_by_session_asset.update(
             ((intent.effective_session, target.asset), intent.intent_id)
             for intent in targets.values()
@@ -747,6 +870,7 @@ class PreOpenTargetManager:
         """Capture manager state for callback rollback."""
         return _PreOpenTransactionState(
             targets_length=len(self._targets),
+            bound_targets_length=len(self._bound_targets),
             target_by_session_asset_length=len(self._target_by_session_asset),
             idempotency_length=len(self._idempotency),
             position_rules_length=len(self._position_rules),
@@ -755,6 +879,7 @@ class PreOpenTargetManager:
     def restore_transaction_state(self, state: _PreOpenTransactionState) -> None:
         """Restore manager state after a callback failure."""
         self._truncate_mapping(self._targets, state.targets_length)
+        self._truncate_mapping(self._bound_targets, state.bound_targets_length)
         self._truncate_mapping(self._target_by_session_asset, state.target_by_session_asset_length)
         self._truncate_mapping(self._idempotency, state.idempotency_length)
         self._truncate_mapping(self._position_rules, state.position_rules_length)
@@ -786,7 +911,9 @@ class PreOpenTargetManager:
             timestamp_semantics=self.timestamp_semantics,
         )
 
-    def _lower(self, intent: CanonicalTargetIntent) -> list[CanonicalChildOrderIntent]:
+    def _lower(
+        self, intent: CanonicalTargetIntent, opening_time: datetime, timestamp: datetime
+    ) -> list[CanonicalChildOrderIntent]:
         open_prices: dict[str, float] = {}
         for target in intent.targets:
             price = self.market.opens.get(target.asset)
@@ -796,6 +923,117 @@ class PreOpenTargetManager:
                 )
             open_prices[target.asset] = price
 
+        bound = self._bound_targets.get(intent.intent_id)
+        if bound is not None:
+            deltas = self._bound_orders(bound, open_prices, opening_time, timestamp)
+        else:
+            deltas = self._legacy_orders(intent, open_prices)
+
+        children: list[CanonicalChildOrderIntent] = []
+        for asset, delta in sorted(deltas.items()):
+            child = CanonicalChildOrderIntent(
+                child_intent_id=f"{intent.intent_id}:{asset}",
+                target_intent_id=intent.intent_id,
+                idempotency_key=f"{intent.idempotency_key}:{asset}",
+                asset=asset,
+                side=SpecOrderSide.BUY if delta > 0 else SpecOrderSide.SELL,
+                quantity=abs(delta),
+                order_type=SpecOrderType.MARKET,
+                parameters=OrderParameters(),
+                decision_session=intent.effective_session,
+                effective_session=intent.effective_session,
+                eligibility_phase=LifecyclePhase.PRE_OPEN,
+                fill_eligibility=FillEligibility.OPENING_AUCTION,
+                time_in_force=TimeInForce.OPG,
+                session_policy=SessionPolicy.REGULAR,
+                capabilities=(ExecutionCapability.OPENING_AUCTION,),
+                reason=intent.reason,
+                lifecycle_version=intent.lifecycle_version,
+            )
+            children.append(child)
+        return children
+
+    def _bound_orders(
+        self,
+        bound: BoundTargetIntent,
+        prices: dict[str, float],
+        opening_time: datetime,
+        timestamp: datetime,
+    ) -> dict[str, float]:
+        session_label = self.timestamp_semantics == TimestampSemantics.SESSION_LABEL or (
+            self.timestamp_semantics is None and self.data_frequency == DataFrequency.DAILY
+        )
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=ZoneInfo(self.timezone or "UTC"))
+        if not session_label and (
+            self.calendar is None
+            or self.timestamp_semantics == TimestampSemantics.BAR_CLOSE
+            or timestamp != opening_time
+        ):
+            raise LateAuctionIntentError(
+                "Bound targets require a verified opening event or daily open"
+            )
+        if (
+            self.broker.execution_limits is not None
+            and type(self.broker.execution_limits) is not VolumeParticipationLimit
+        ):
+            raise UnsupportedPreOpenPolicyError(
+                "Bound participation requires a per-order quote limit"
+            )
+        for asset in prices:
+            model = self.broker.slippage_model
+            if isinstance(model, AssetSlippage):
+                model = model.for_asset(asset)
+            if type(model) not in (
+                NoSlippage,
+                FixedSlippage,
+                PercentageSlippage,
+                SpreadSlippage,
+            ) or type(self.broker.market_impact_model) not in (type(None), NoImpact):
+                raise UnsupportedPreOpenPolicyError(
+                    "Bound targets require volume-independent slippage and no market impact"
+                )
+        session = bound.intent.effective_session
+        for asset in prices.keys() | self.account.positions.keys():
+            binding = self._catalog.get(asset)
+            if (
+                binding is None
+                or binding.available_at > bound.intent.information_cutoff
+                or (binding.expiry is not None and binding.expiry < session)
+            ):
+                raise PreOpenIntentError(f"Missing eligible contract for {asset}")
+            opening = self.market.opens.get(asset)
+            if (
+                opening is None
+                or not math.isfinite(opening)
+                or opening <= 0
+                or (self.market.unobserved_opens and asset in self.market.unobserved_opens)
+            ):
+                raise PreOpenIntentError(f"Missing observed opening price for {asset}")
+        assert size_target_orders is not None
+        try:
+            bound.validate_against(self._catalog, as_of=opening_time, session=session)
+            return size_target_orders(
+                bound,
+                equity=self.ledger.get_account_value(at_open=True),
+                cash=self.account.cash,
+                holdings={
+                    a: self.account.positions[a].quantity if a in self.account.positions else 0.0
+                    for a in prices
+                },
+                prices={a: (p, opening_time) for a, p in prices.items()},
+                as_of=opening_time,
+                opening_session=session,
+                policy=self.policy,
+                cash_buffer=self.broker.cash_buffer_pct,
+                estimate_cost=self.quote_cost,
+            )
+        except ValueError as exc:
+            raise PreOpenIntentError(str(exc)) from exc
+
+    def _legacy_orders(
+        self, intent: CanonicalTargetIntent, open_prices: dict[str, float]
+    ) -> dict[str, float]:
         equity = self.ledger.get_account_value(at_open=True)
         desired: dict[str, float] = {}
         raw_desired: dict[str, float] = {}
@@ -836,35 +1074,13 @@ class PreOpenTargetManager:
                 intent.intent_id,
             )
 
-        children: list[CanonicalChildOrderIntent] = []
-        for target in sorted(intent.targets, key=lambda item: item.asset):
-            current = self.account.positions.get(target.asset)
-            current_quantity = current.quantity if current is not None else 0.0
-            delta = desired[target.asset] - current_quantity
-            if math.isclose(delta, 0.0, abs_tol=1e-12):
-                continue
-            child = CanonicalChildOrderIntent(
-                child_intent_id=f"{intent.intent_id}:{target.asset}",
-                target_intent_id=intent.intent_id,
-                idempotency_key=f"{intent.idempotency_key}:{target.asset}",
-                asset=target.asset,
-                side=SpecOrderSide.BUY if delta > 0 else SpecOrderSide.SELL,
-                quantity=abs(delta),
-                order_type=SpecOrderType.MARKET,
-                parameters=OrderParameters(),
-                decision_session=intent.effective_session,
-                effective_session=intent.effective_session,
-                eligibility_phase=LifecyclePhase.PRE_OPEN,
-                fill_eligibility=FillEligibility.OPENING_AUCTION,
-                time_in_force=TimeInForce.OPG,
-                session_policy=SessionPolicy.REGULAR,
-                capabilities=(ExecutionCapability.OPENING_AUCTION,),
-                reason=intent.reason,
-                lifecycle_version=intent.lifecycle_version,
-            )
-            self._children[child.child_intent_id] = child
-            children.append(child)
-        return children
+        deltas = {}
+        for asset, quantity in desired.items():
+            current = self.account.positions.get(asset)
+            delta = quantity - (current.quantity if current is not None else 0.0)
+            if not math.isclose(delta, 0.0, abs_tol=1e-12):
+                deltas[asset] = delta
+        return deltas
 
     def _cost_adjusted_buy_quantity(
         self,
@@ -878,7 +1094,6 @@ class PreOpenTargetManager:
         upper = target_notional / (price * multiplier)
         if upper <= current_quantity:
             return upper
-        available_size = self.broker.get_available_size(asset, OrderSide.BUY)
         declared_cost_rate = (
             self.policy.fee_bps
             + self.policy.slippage_bps
@@ -890,39 +1105,10 @@ class PreOpenTargetManager:
             entry_quantity = max(0.0, quantity - current_quantity)
             if entry_quantity == 0:
                 return quantity * price * multiplier
-            impacted_price = price
-            if self.broker.market_impact_model is not None:
-                impact = self.broker.market_impact_model.calculate(
-                    entry_quantity,
-                    price,
-                    available_size,
-                    True,
-                )
-                if not math.isfinite(impact) or impact < 0:
-                    raise UnsupportedPreOpenPolicyError(
-                        f"market impact for {asset} must be finite and non-negative"
-                    )
-                impacted_price += impact
-            slippage = calculate_slippage(
-                self.broker.slippage_model,
-                asset,
-                entry_quantity,
-                impacted_price,
-                available_size,
-            )
-            fill_price = impacted_price + slippage
-            if not math.isfinite(fill_price) or fill_price <= 0:
-                raise UnsupportedPreOpenPolicyError(
-                    f"estimated opening execution price for {asset} must be finite and positive"
-                )
-            commission = quote_commission(
-                self.broker.commission_model,
-                asset,
-                entry_quantity,
-                fill_price,
-                multiplier=multiplier,
-            )
-            actual_entry_cost = entry_quantity * (fill_price - price) * multiplier + commission
+            try:
+                actual_entry_cost = self.quote_cost(asset, entry_quantity)
+            except ValueError as exc:
+                raise UnsupportedPreOpenPolicyError(str(exc)) from exc
             declared_entry_cost = entry_quantity * price * multiplier * declared_cost_rate
             return quantity * price * multiplier + max(actual_entry_cost, declared_entry_cost)
 

@@ -4824,7 +4824,7 @@
         },
         "register_target_intent": {
           "kind": "method",
-          "signature": "(self, intent: 'CanonicalTargetIntent', *, position_rules: 'PositionRule | Mapping[str, PositionRule] | None' = None) -> 'CanonicalTargetIntent'"
+          "signature": "(self, intent: 'CanonicalTargetIntent | BoundTargetIntent', *, position_rules: 'PositionRule | Mapping[str, PositionRule] | None' = None) -> 'CanonicalTargetIntent'"
         },
         "register_trading_control": {
           "kind": "method",
@@ -4901,11 +4901,15 @@
         "__repr__": {
           "kind": "method",
           "signature": "(self)"
+        },
+        "from_binding": {
+          "kind": "method",
+          "signature": "(cls, binding: 'InstrumentBinding', *, margin: float | None = None, margin_pct: tuple[float, float] | None = None) -> 'ContractSpec'"
         }
       },
       "module": "ml4t.backtest.types",
       "qualname": "ContractSpec",
-      "signature": "(symbol: str, asset_class: ml4t.backtest.types.AssetClass = <AssetClass.EQUITY: 'equity'>, multiplier: float = 1.0, tick_size: float = 0.01, margin: float | None = None, margin_pct: tuple[float, float] | None = None, currency: str = 'USD', *, accounting_method: Literal['signed_notional', 'futures_variation'] | None = None, settlement_policy: Literal['scheduled', 'on_mark'] = 'scheduled') -> None"
+      "signature": "(symbol: str, asset_class: ml4t.backtest.types.AssetClass = <AssetClass.EQUITY: 'equity'>, multiplier: float = 1.0, tick_size: float = 0.01, margin: float | None = None, margin_pct: tuple[float, float] | None = None, currency: str = 'USD', *, accounting_method: Literal['signed_notional', 'futures_variation'] | None = None, settlement_policy: Literal['scheduled', 'on_mark'] = 'scheduled', binding: 'InstrumentBinding | None' = None) -> None"
     },
     "ml4t.backtest:DataFeed": {
       "kind": "class",

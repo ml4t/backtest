@@ -29,6 +29,7 @@ from ..models import (
     VolumeShareSlippage,
     calculate_commission,
     calculate_slippage,
+    quote_commission,
 )
 from ..types import (
     ExitReason,
@@ -511,6 +512,20 @@ class FillExecutor:
             LinearImpact,
             SquareRootImpact,
             PowerLawImpact,
+        )
+
+    def quote_opening_cost(self, asset: str, delta: float) -> float:
+        """Quote a signed opening order without consuming mutable execution models."""
+        side = OrderSide.BUY if delta > 0 else OrderSide.SELL
+        quantity = abs(delta)
+        order = Order(asset, side, quantity)
+        opening = self.market.opens[asset]
+        price, _ = self._price_for_quantity(
+            order, quantity, opening, self.broker.get_available_size(asset, side), quote=True
+        )
+        multiplier = self.broker.get_multiplier(asset)
+        return delta * (price - opening) * multiplier + quote_commission(
+            self.broker.commission_model, asset, quantity, price, order=order, multiplier=multiplier
         )
 
     def _price_for_quantity(

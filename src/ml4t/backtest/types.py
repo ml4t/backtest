@@ -8,6 +8,8 @@ from math import inf, isfinite
 from numbers import Real
 from typing import Any, Literal
 
+from .spec_bridge import InstrumentBinding
+
 # === Enums ===
 
 
@@ -131,10 +133,50 @@ class ContractSpec:
         default=None, kw_only=True
     )
     settlement_policy: Literal["scheduled", "on_mark"] = field(default="scheduled", kw_only=True)
+    binding: "InstrumentBinding | None" = field(default=None, kw_only=True)
+
+    @classmethod
+    def from_binding(
+        cls,
+        binding: "InstrumentBinding",
+        *,
+        margin: float | None = None,
+        margin_pct: tuple[float, float] | None = None,
+    ) -> "ContractSpec":
+        """Use verified instrument units with independent account margin requirements."""
+        if InstrumentBinding is None:
+            raise ValueError("Instrument bindings require ml4t-specs with target sizing support")
+        if not isinstance(binding, InstrumentBinding):
+            raise TypeError("binding must be an InstrumentBinding")
+        return cls(
+            symbol=binding.asset,
+            asset_class=AssetClass(binding.instrument_type),
+            multiplier=binding.multiplier,
+            tick_size=binding.tick_size,
+            currency=binding.currency,
+            margin=margin,
+            margin_pct=margin_pct,
+            binding=binding,
+        )
+
+    def _validate_binding(self, asset: str) -> None:
+        b = self.binding
+        if b is not None and (
+            InstrumentBinding is None
+            or not isinstance(b, InstrumentBinding)
+            or asset != b.asset
+            or self.symbol != b.asset
+            or self.asset_class is not AssetClass(b.instrument_type)
+            or self.multiplier != b.multiplier
+            or self.tick_size != b.tick_size
+            or self.currency != b.currency
+        ):
+            raise ValueError(f"Contract terms for {asset} conflict with instrument binding")
 
     def __post_init__(self) -> None:
         _validated_multiplier(self.multiplier)
         self.asset_class = AssetClass(self.asset_class)
+        self._validate_binding(self.symbol)
         if self.accounting_method not in {None, "signed_notional", "futures_variation"}:
             raise ValueError("Unknown instrument accounting_method")
         if self.settlement_policy not in {"scheduled", "on_mark"}:

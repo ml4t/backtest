@@ -116,6 +116,14 @@ jobs:
       - name: Verify the stable compatibility snapshot
         run: uv run python validation/generate_compatibility_snapshot.py
 
+      - name: Test bound targets with the pinned Specs implementation
+        env:
+          ML4T_REQUIRE_BOUND_TARGETS: "1"
+        run: >-
+          uv run --locked
+          --with 'ml4t-specs @ git+https://github.com/ml4t/specs@3b0db9d9e73232c23dddb0298c082e04764620e7'
+          python -m pytest --no-cov -q tests/test_preopen_intents.py tests/test_futures_variation.py
+
       - name: Verify the committed checkout is unchanged
         run: git diff --exit-code
 

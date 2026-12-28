@@ -93,6 +93,48 @@ scheduled target uses the same method from an earlier event with a future
 `effective_session`. Same-session registration from `on_data()` is rejected because that callback
 has already observed information after the opening phase.
 
+### Verify instrument units before opening orders
+
+For a portable stock or dated futures target, use a Specs build that exposes
+`InstrumentBinding`, `BoundTargetIntent` and `size_target_orders`. The
+[tested Specs revision](https://github.com/ml4t/specs/commit/3b0db9d9e73232c23dddb0298c082e04764620e7)
+provides these APIs. The released Specs 0.2.1 package supports the original
+`CanonicalTargetIntent` path. It cannot restore a bound target.
+
+Build the Engine's `contract_specs` from an independent catalog. For example, map the
+dated contract key `"MESU26"` to `ContractSpec.from_binding(catalog["MESU26"], margin=5000)`.
+In `on_prepare`, pass `BoundTargetIntent(intent, bindings)` to `broker.register_target_intent`.
+Supply one binding per target, including a zero target for each position to close.
+The returned intent and the order trace remain canonical. The broker's
+`export_target_intent_state()` retains the complete binding for validation on restore.
+
+Backtest checks the instrument identity, expiry, currency, multiplier, price tick and
+quantity increment against the catalog at registration and before ordering. Each holding
+also needs eligible terms and an observed opening price. Use daily session bars with an
+explicit open, or intraday events at the exchange calendar's opening instant.
+A missing open, a late first event or an unverified holding stops the target before orders.
+Fractional quantities need a fractional account. Partial fills require integer trading
+with unit increments.
+
+By default the opening auction assumes full liquidity. To limit bound orders to a
+fraction of displayed size, use `timestamp_semantics="event_time"` with a calendar
+and a quote at the exchange open. Map `ask_size_col` for buys and `bid_size_col`
+for sells on the data feed. A missing, negative or nonfinite size rejects the batch.
+Zero size cancels the order without a fill when partial fills are allowed.
+Bound orders ignore generic volume, including a daily bar's total volume. They
+support fixed, percentage, spread or zero slippage and no market impact.
+Unbound targets retain the historical assumption that bar volume is available
+at the opening when quote size is absent.
+
+A 50% target on 100,000 of equity at 5,000 with a point value of 5 targets two contracts
+before costs. The next identical decision trades zero when equity and price are unchanged.
+Sizing uses opening liquidation value and reserves entry costs on new units. Margin
+requirements and scheduled variation payments stay with the broker. To replay a historical
+signed-notional run, explicitly set `accounting_method="signed_notional"` on its contract
+specification.
+
+### Position rules for opening targets
+
 Targets support two position-rule declaration modes. If no `AssetTarget` declares a policy, the
 intent-level `position_rule_policy_id` applies to every asset and the existing single-rule
 registration remains valid. If any target declares a policy, each target's declaration is
@@ -247,6 +289,13 @@ config = BacktestConfig(
     execution_price=ExecutionPrice.CLOSE,
 )
 ```
+
+With `immediate_fill=True`, the broker tries to fill a market order during
+`submit_order()`. If a volume limit allows 10 of 25 requested shares, the order
+stays in `broker.get_orders(pending_only=True)` with `filled_quantity=10` and
+`quantity=15`. Use `broker.cancel_order(order.order_id)` to cancel those 15 shares.
+Otherwise the broker can try again at a later timestamp. When cash limits also
+apply, only the affordable part of the order can carry forward.
 
 ### Execution Price
 

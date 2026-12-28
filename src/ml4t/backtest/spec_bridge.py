@@ -5,7 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+import ml4t.specs as specs
 from ml4t.specs.market_data import FeedSpec, MarketDataSpec
+
+# Released Specs 0.2.1 has canonical targets only.
+BoundTargetIntent: Any = getattr(specs, "BoundTargetIntent", None)
+InstrumentBinding: Any = getattr(specs, "InstrumentBinding", None)
+size_target_orders = getattr(specs, "size_target_orders", None)
 
 
 def market_data_spec_to_feed_spec(spec: MarketDataSpec | Mapping[str, Any]) -> FeedSpec:
