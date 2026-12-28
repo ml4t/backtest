@@ -446,18 +446,14 @@ def test_evidence_invalidation_and_replay(tmp_path, monkeypatch):
     subprocess.run(["git", "add", root], cwd=tmp_path, check=True)
     monkeypatch.setattr(evidence, "PROJECT_ROOT", tmp_path)
     models = tmp_path / root / "models.py"
-    original = models.read_text()
+    original = models.read_bytes()
+    commission = b'return _validate_nonnegative_model_output("commission", model, value)'
+    assert original.count(commission) == 1
     assert evidence.report_failures(report) == []
-    for fee in (1, 2):
-        models.write_text(
-            original.replace(
-                'return _validate_nonnegative_model_output("commission", model, value)',
-                f'return _validate_nonnegative_model_output("commission", model, value) + {fee}',
-                1,
-            )
-        )
+    for fee in (b"1", b"2"):
+        models.write_bytes(original.replace(commission, commission + b" + " + fee))
         assert "Real-strategy engine source digest is stale" in evidence.report_failures(report)
-        models.write_text(original)
+        models.write_bytes(original)
         assert evidence.report_failures(report) == []
 
 
