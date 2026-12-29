@@ -52,6 +52,9 @@ _SUCCESSOR_PREFIXES = (
 _SUCCESSOR_FILES = {
     "tests/test_input_snapshot_workflow.py",
     "tests/test_migration_inputs.py",
+    "examples/rules_workflow.py",
+    "tests/validation/test_installed_rules_workflow.py",
+    "validation/rules-workflow-requirements.txt",
     "tests/test_offline_migration.py",
     "tests/test_corporate_actions.py",
     "tests/test_futures_variation.py",

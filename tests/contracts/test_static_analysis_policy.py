@@ -81,7 +81,8 @@ def test_ci_checks_every_release_validation_script() -> None:
         match
         for workflow in (_ROOT / ".github" / "workflows").glob("*.yml")
         for match in re.findall(
-            r"validation/[a-z][a-z0-9_]*\.py",
+            # Installed tests under tests/validation/ are already checked with tests/.
+            r"(?<!tests/)validation/[a-z][a-z0-9_]*\.py",
             # A path passed to git diff selects changes. CI does not execute that script.
             re.sub(
                 r"\bgit diff --name-only [^\n]*",

@@ -67,6 +67,21 @@ def test_prose_change_does_not_select_native_or_behavior_checks(history: tuple[P
     }
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "examples/rules_workflow.py",
+        "tests/validation/test_installed_rules_workflow.py",
+        "validation/rules-workflow-requirements.txt",
+    ],
+)
+def test_standalone_rules_changes_run_the_installed_workflow(history, path):
+    root, base = history
+    _write(root, path, "# changed\n")
+    _commit(root)
+    assert _scope(root, base)["successor"] == "true"
+
+
 def test_engine_change_selects_behavior_and_integration_without_native_os(
     history: tuple[Path, str],
 ) -> None:

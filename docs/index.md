@@ -76,6 +76,10 @@ fills=2 final=$100300.00
 
 Each `Engine` instance is single-use. Create a new instance for every independent run.
 
+To see what happens when only part of an order fills,
+[compare Backtest with an offline Live shadow replay](user-guide/offline-migration.md#review-a-partial-fill-in-backtest-and-live-shadow)
+and open the Diagnostic report.
+
 Moving a Zipline strategy? Follow the [task-level migration map](user-guide/migrate-from-zipline.md)
 and run its checked target-weight example before comparing framework results.
 
