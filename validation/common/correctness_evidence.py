@@ -15,7 +15,13 @@ from scenarios.definitions import SCENARIOS
 from common.capabilities import FRAMEWORK_CAPABILITIES, ML4T_CAPABILITIES
 from common.comparator import CANONICAL_QUANTUM_TEXT, compare_results
 from common.framework_registry import FrameworkManifest, load_framework_manifest
-from common.provenance import generate_inputs, input_digest, static_digests
+from common.provenance import (
+    SOURCE_DIR,
+    _tree_digest,
+    generate_inputs,
+    input_digest,
+    static_digests,
+)
 from common.types import ValidationRecord, ValidationStatus
 
 SCHEMA_VERSION = 4
@@ -85,6 +91,7 @@ def _record_evidence_failures(
     record: ValidationRecord,
     *,
     manifest: FrameworkManifest,
+    engine_digest: str,
 ) -> list[str]:
     identity = f"{record.framework}/{record.scenario_id}"
     failures: list[str] = []
@@ -151,7 +158,7 @@ def _record_evidence_failures(
     if record.ml4t_result.capabilities != ML4T_CAPABILITIES:
         failures.append(f"{identity} ML4T result capabilities differ")
 
-    expected_digests = static_digests(scenario, record.framework)
+    expected_digests = static_digests(scenario, record.framework, engine_digest=engine_digest)
     if digests is not None:
         for name, expected in expected_digests.items():
             if digests.get(name) != expected:
@@ -251,6 +258,7 @@ def correctness_report_failures(
     if unexpected:
         failures.append(f"Correctness matrix has unknown pairs: {unexpected}")
 
+    engine_digest = _tree_digest(SOURCE_DIR)
     for key in sorted(set(expected_pairs) & set(records)):
         required, scenario_name = expected_pairs[key]
         record = records[key]
@@ -265,7 +273,11 @@ def correctness_report_failures(
                 f"{identity} has status {record.status.value}, expected {expected_status.value}"
             )
         if required and record.status is ValidationStatus.PASS:
-            failures.extend(_record_evidence_failures(record, manifest=target_manifest))
+            failures.extend(
+                _record_evidence_failures(
+                    record, manifest=target_manifest, engine_digest=engine_digest
+                )
+            )
         elif not required and not record.detail:
             failures.append(f"{identity} unsupported record lacks a reason")
     expected_summary = Counter(record.status.value for record in records.values())

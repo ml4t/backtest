@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import json
+import shutil
 import statistics
 import subprocess
 import sys
@@ -431,6 +432,31 @@ def test_performance_impact_review_allows_reuse_for_a_later_engine_source() -> N
     assert benchmark.report_failures(report, correctness) == []
 
 
+def test_evidence_invalidation_and_replay(tmp_path, monkeypatch):
+    """A second validation must notice a changed commission in the same checkout."""
+    evidence = _load_evidence()
+    report = json.loads((evidence.VALIDATION_DIR / "REAL_STRATEGY_RESULTS.json").read_text())
+    root = Path("src/ml4t/backtest")
+    shutil.copytree(
+        evidence.PROJECT_ROOT / root,
+        tmp_path / root,
+        ignore=shutil.ignore_patterns("__pycache__", "_version.py"),
+    )
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", root], cwd=tmp_path, check=True)
+    monkeypatch.setattr(evidence, "PROJECT_ROOT", tmp_path)
+    models = tmp_path / root / "models.py"
+    original = models.read_bytes()
+    commission = b'return _validate_nonnegative_model_output("commission", model, value)'
+    assert original.count(commission) == 1
+    assert evidence.report_failures(report) == []
+    for fee in (b"1", b"2"):
+        models.write_bytes(original.replace(commission, commission + b" + " + fee))
+        assert "Real-strategy engine source digest is stale" in evidence.report_failures(report)
+        models.write_bytes(original)
+        assert evidence.report_failures(report) == []
+
+
 def test_malformed_certification_is_refused() -> None:
     """A certification missing its evidence cannot publish anything."""
     benchmark = _load_benchmark()
@@ -649,7 +675,6 @@ def test_qualification_resolver_permission_preserves_unchanged_measured_dependen
 ) -> None:
     """uv's actual prerelease resolve must not invalidate an unchanged package graph."""
     import os
-    import shutil
     import tomllib
 
     benchmark = _load_benchmark()
