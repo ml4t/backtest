@@ -155,6 +155,22 @@ records, missing pairs, duplicates, and incorrect required or unsupported counts
 
 ### Retained real-strategy evidence
 
+Before replaying an accepted cohort, verify the original bundles and output directories in
+place. Keep the LEAN crypto workspace's original `symbol_properties.json` available. The
+builder checks the compatibility snapshot and broker state ownership before either operation.
+
+```bash
+uv run python validation/build_real_strategy_evidence.py --verify-retained \
+  --bundle-root PATH/TO/CONTENT_ADDRESSED_BUNDLES \
+  --evidence-root PATH/TO/REAL_STRATEGY_OUTPUTS
+```
+
+On success, reuse the existing reports without regenerating timestamps or running any engines.
+The printed digest covers output files independently of run timings. Verification also requires
+the original manifests, current source and dependency checks, and valid timing evidence. A
+matching output digest alone cannot qualify a changed runtime. If verification fails, investigate
+the mismatch and use a fresh output root for any required replay. Preserve the original cohort.
+
 ```bash
 # Compare previously generated native and ML4T outputs
 uv run python validation/real_strategy_evidence.py \
