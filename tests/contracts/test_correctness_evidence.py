@@ -259,10 +259,8 @@ def test_tree_digest_excludes_untracked_generated_python(tmp_path: Path) -> None
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "src/package/engine.py"], cwd=tmp_path, check=True)
 
-    _tree_digest.cache_clear()
     expected = _tree_digest(source)
     (source / "_version.py").write_text("VERSION = 'generated'\n", encoding="utf-8")
-    _tree_digest.cache_clear()
 
     assert _tree_digest(source) == expected
 

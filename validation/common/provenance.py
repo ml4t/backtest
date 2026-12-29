@@ -9,7 +9,6 @@ import subprocess
 import sys
 from dataclasses import asdict
 from decimal import ROUND_HALF_EVEN, Decimal, localcontext
-from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +39,6 @@ def _json_digest(value: object) -> str:
     return _sha256_bytes(payload.encode("utf-8"))
 
 
-@cache
 def _tree_digest(root: Path) -> str:
     try:
         git_root = Path(
@@ -180,7 +178,9 @@ def scenario_digest(scenario: ScenarioConfig) -> str:
     return _json_digest(asdict(scenario))
 
 
-def static_digests(scenario: ScenarioConfig, framework: str) -> dict[str, str]:
+def static_digests(
+    scenario: ScenarioConfig, framework: str, *, engine_digest: str | None = None
+) -> dict[str, str]:
     """Return behavior-relevant source digests for one comparison pair."""
     adapter_path = VALIDATION_DIR / "frameworks" / f"{framework}.py"
     profile_inputs = {
@@ -193,7 +193,7 @@ def static_digests(scenario: ScenarioConfig, framework: str) -> dict[str, str]:
         "canonical_records": file_digest(VALIDATION_DIR / "common" / "canonical_records.py"),
         "capabilities": file_digest(VALIDATION_DIR / "common" / "capabilities.py"),
         "comparator": file_digest(VALIDATION_DIR / "common" / "comparator.py"),
-        "engine": _tree_digest(SOURCE_DIR),
+        "engine": _tree_digest(SOURCE_DIR) if engine_digest is None else engine_digest,
         "manifest": file_digest(DEFAULT_MANIFEST_PATH),
         "ml4t_runner": file_digest(VALIDATION_DIR / "common" / "ml4t_runner.py"),
         "profile": _json_digest(profile_inputs),
