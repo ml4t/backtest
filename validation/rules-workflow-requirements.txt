@@ -1,0 +1,6 @@
+# Keep the bound-target APIs together. The published Specs 0.2.1 wheel lacks them.
+ml4t-specs @ git+https://github.com/ml4t/specs.git@3b0db9d9e73232c23dddb0298c082e04764620e7
+ml4t-live @ git+https://github.com/ml4t/live.git@67dd04b60cd60f10c361ef21417708ffee2e9044
+ml4t-diagnostic[viz] @ git+https://github.com/ml4t/diagnostic.git@5ea0a5bdf75eb453fb7a7189a6bec1431672109c
+ml4t-data==0.4.1
+ml4t-engineer==0.2.2

@@ -6,6 +6,9 @@ Prepare data and features before simulation, execute through the existing
 example demonstrates this route with synthetic equities. It needs no Zipline,
 Pyfolio, data-provider credentials or network connection during execution.
 
+To trace one order through a second runtime, use the separate
+[offline shadow example](#review-a-partial-fill-in-backtest-and-live-shadow) below.
+
 Backtest 0.2.0 contains these interfaces. The complete analysis route also
 requires Diagnostic 0.2.0; the published Diagnostic 0.1.9 wheel does not contain
 its newer holdings and legacy-result helpers. Keep the package and source
@@ -112,6 +115,67 @@ chosen annualization of 252 observations. It does not infer US intraday hours.
 The recipe supplies no benchmark, factor-return or market-volume dataset; its
 verified outputs are returns, observed holdings and actual trading activity.
 It makes no benchmark-relative, factor-attribution or market-participation claim.
+
+## Review a partial fill in Backtest and Live shadow
+
+This example uses seven synthetic NYSE opening prints, a cash account and
+a single rule. The install needs network access. The simulation needs no
+credentials, external data or trained model.
+
+Run these commands from a [Backtest checkout](https://github.com/ml4t/backtest)
+containing the example. The installed check runs on Linux with Python 3.12.
+The requirements file pins Engineer for the optional second run and a Specs source build with
+[`BoundTargetIntent`](execution-semantics.md#verify-instrument-units-before-opening-orders).
+The Specs 0.2.1 wheel lacks that API.
+
+```bash
+uv venv --python 3.12 .venv-rules
+uv pip install --python .venv-rules . -r validation/rules-workflow-requirements.txt
+uv run --no-project --python .venv-rules python -I examples/rules_workflow.py rules-run
+uv run --no-project --python .venv-rules python -I examples/rules_workflow.py mean-run --engineer
+```
+
+Each run needs a new output directory to start with a fresh shadow account.
+Open the printed `review.json` and HTML links. The JSON contains installed versions,
+the instrument binding, execution policy, both order histories and the account
+after each observation. Follow `opening-demo:DEMO` through `comparison.backtest`
+and `comparison.live`. Each runtime assigns its own order ID.
+
+| Observation | Check |
+|---|---|
+| Friday, September 11, 2026 | Data selects only prints available by 13:30 UTC. The $105 print exceeds $104. With `--engineer`, it also exceeds the three-print mean of $102. Both rules target 100 whole shares of DEMO for Monday. |
+| Monday, September 14 | The simulated opening price is $100. The buy can consume 25% of 240 displayed shares. It fills 60 and cancels 40. A 10 basis point fee on $6,000 is $6. Cash falls from $100,000 to $93,994 and equity to $99,994. |
+| September 15 to 17 | The 60 shares remain open. Marks of $115, $92 and $110 give equity of $100,894, $99,514 and $100,594. |
+
+Read `requested_quantity`, `filled_quantity` and `remaining_quantity` in
+`reconciliations`. The cancelled order snapshot shows the remainder in
+Backtest and the original size in Live. Use `event_time` for the simulated
+opening. Live records local processing times and the example identifies each
+simulated fill by its journal sequence. Venue and receipt details remain unknown.
+
+Diagnostic uses 252 observations per year. The $594 net gain is a 0.594%
+return. The decline from $100,894 to $99,514 gives a 1.37% maximum drawdown.
+Use **All backtests** to see the index and reopen the report. Benchmark,
+factor and prediction data are absent, so the report flags those analyses
+as unavailable.
+
+### What the comparison verifies
+
+The installed test compares this client-side equity opening with an offline
+shadow replay using the same order, fee schedule and account. It checks the
+fill and account history against the expected ledger and report.
+The displayed size and fee are assumptions. No venue handles an order.
+Native auctions, queue priority, broker fees and recovery after a disconnect
+are outside this check. See the [framework comparison scope](profiles.md#parity-validation)
+for the separate tests on frozen inputs.
+
+To repeat the checks in the same environment, run the installed tests.
+
+```bash
+uv pip install --python .venv-rules pytest beautifulsoup4
+uv run --no-project --python .venv-rules python -I -m pytest \
+  tests/validation/test_installed_rules_workflow.py -o addopts='' --import-mode=importlib -q
+```
 
 ## Consume a verified snapshot in your strategy
 

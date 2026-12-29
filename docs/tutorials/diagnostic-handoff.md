@@ -140,6 +140,9 @@ Backtest supplies accounts, holdings and fills; Diagnostic owns their analysis.
 
 ## Export an individual order trace
 
+[Review a partial fill in Backtest and Live shadow](../user-guide/offline-migration.md#review-a-partial-fill-in-backtest-and-live-shadow)
+to follow a rules-based order through both traces and the HTML report.
+
 Enable `BacktestConfig(retain_intent_history=True)` and pass
 `holdings_sampling="bar"` to `Engine` to retain order links and account
 checkpoints. Use `result.to_order_trace(currency="USD")` to export the

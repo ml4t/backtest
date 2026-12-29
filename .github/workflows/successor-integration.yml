@@ -98,6 +98,18 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               print(f"path={wheel.as_posix()}", file=output)
 
+      - name: Verify the installed rules example against offline Live shadow
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        env:
+          WHEEL: ${{ steps.wheel.outputs.path }}
+        run: |
+          uv venv --python "${{ matrix.python }}" "$RUNNER_TEMP/rules"
+          uv pip install --python "$RUNNER_TEMP/rules" \
+            "$WHEEL" pytest beautifulsoup4 -r validation/rules-workflow-requirements.txt
+          uv pip check --python "$RUNNER_TEMP/rules"
+          uv run --no-project --python "$RUNNER_TEMP/rules" python -I -m pytest \
+            tests/validation/test_installed_rules_workflow.py -o addopts='' --import-mode=importlib -q
+
       - name: Install immutable producer and analysis sources
         env:
           WHEEL: ${{ steps.wheel.outputs.path }}
