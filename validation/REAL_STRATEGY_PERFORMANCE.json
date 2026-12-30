@@ -1573,9 +1573,9 @@
         }
       },
       {
-        "certified_at": "2026-12-30T11:30:25.211550+00:00",
-        "correctness_evidence_generated_at": "2026-12-30T11:30:09.969101+00:00",
-        "correctness_evidence_sha256": "5d75e12b43ce79353d69cb48060634677090d0c43d80844a7c01cf9248c7306b",
+        "certified_at": "2026-12-30T11:49:06.208049+00:00",
+        "correctness_evidence_generated_at": "2026-12-30T11:49:02.243067+00:00",
+        "correctness_evidence_sha256": "9ffa71572c3a1243b56763bb34a683afc653f46e973602005809ba53b80965fc",
         "correctness_pairs_passed": 17,
         "dependencies": {
           "uv.lock": "5c5d75b1cb65e68c2b856557e9606a49b0b64f0d1f8e7f05133c7e461bf0825d",
@@ -1595,12 +1595,12 @@
           "validation/environments/vectorbt_pro_2025_12_31/uv.lock": "2dd9e8be369624fd8ebb8655b288f8054229b739f9601cb5afea1f8af275d321",
           "validation/environments/zipline/uv.lock": "f3711c850dcbc3719778dc7c4bed0aabf8228ac4176f0e004767eb53360b36a5"
         },
-        "engine_source_sha256": "f1206c91c8ceb78fdfba584f5d902bb0e62fa10d9ad6f74933a615e60e332644",
+        "engine_source_sha256": "a0368d061508f2c716922de44723426a0679c60847949f3e5b2e5d84019d2030",
         "measurement_sha256": "2764a504d315ca55a1bc077073c138de959be647816b651a819d4bde21dfb4e1",
-        "ml4t_commit": "ba629b20bec3f0c8f4c0635cb09323a314f94a45",
+        "ml4t_commit": "dca205b0a37bce6f87b87939a2ea6e5185323d35",
         "performance_impact": "none",
-        "reason": "The frozen rebalancing strategies submit ordinary orders, including position rules on some profiles. None submit brackets. With no bracket assets the extra queue ordering, shadow copy, pending-order reconciliation and bracket index refresh do not run. The remaining checks are constant-time status and membership tests. Input, adapters, dependencies and timing protocol are unchanged. The 17 refreshed comparisons match all prior surfaces.",
-        "reviewed_correctness_sha256": "c9596fe5643d1dfde3e39fe49c633d5b89f0f12b730a2915b1fd73bc20d48327",
+        "reason": "The frozen rebalancing strategies submit ordinary orders, including position rules on some profiles. None submit brackets. With no bracket assets the extra queue ordering, shadow copy, pending-order reconciliation and bracket index refresh do not run. The shadow queue retains independent market orders across flips. Status and membership checks are constant time within existing fill and cancellation passes. Input, adapters, dependencies and timing protocol are unchanged. The 17 refreshed comparisons match all prior surfaces.",
+        "reviewed_correctness_sha256": "af9bf9f6e75cff8b36e2a75c77903960f5e56b49febf968eaa4ce856d6f3bb06",
         "sources": {
           "backtrader": "a456cc3bf9ed6708d239f21ed2c2495a3c19a9a8306634fee24619c2c0484459",
           "benchmark": "64a884292709d4af1a1050f6595e3f657b2483bbcc52be3ee8ec55a6d63aa280",
