@@ -6,6 +6,7 @@ import copy
 import math
 from typing import TYPE_CHECKING, TypeGuard
 
+from ..config import ConditionalOrderMode
 from ..models import estimate_commission
 from ..types import ExecutionMode, Order, OrderSide, OrderStatus, OrderType, Position
 from .shared import is_exit_order, quantity_zero_tolerance
@@ -166,7 +167,7 @@ class ExecutionEngine:
                 filled_orders,
             )
 
-        self._cleanup_filled_orders(filled_orders)
+        self._cleanup_filled_orders(filled_orders, use_open)
 
     def _should_use_next_bar_queue_shadow_validation(
         self,
@@ -276,7 +277,7 @@ class ExecutionEngine:
                 fill.update_partial_order(order)
             broker.mark_account_positions(use_open=use_open)
 
-        self._cleanup_filled_orders(filled_orders)
+        self._cleanup_filled_orders(filled_orders, use_open)
 
     def _validate_shadow_queue_order(
         self,
@@ -446,7 +447,7 @@ class ExecutionEngine:
             if filled_orders and filled_orders[-1] is order:
                 broker.mark_account_positions(use_open=use_open)
 
-        self._cleanup_filled_orders(filled_orders)
+        self._cleanup_filled_orders(filled_orders, use_open)
 
     def _process_orders_priority(
         self,
@@ -469,7 +470,7 @@ class ExecutionEngine:
             self._process_single_order(order, use_open, filled_orders)
             if filled_orders and filled_orders[-1] is order:
                 self.broker.mark_account_positions(use_open=use_open)
-        self._cleanup_filled_orders(filled_orders)
+        self._cleanup_filled_orders(filled_orders, use_open)
 
     def _process_orders_sequential(
         self,
@@ -547,7 +548,7 @@ class ExecutionEngine:
             if filled_orders and filled_orders[-1] is order:
                 broker.mark_account_positions(use_open=use_open)
 
-        self._cleanup_filled_orders(filled_orders)
+        self._cleanup_filled_orders(filled_orders, use_open)
 
     def _process_single_order(
         self,
@@ -671,7 +672,8 @@ class ExecutionEngine:
         include_orders_this_bar: bool = False,
     ) -> list:
         broker = self.broker
-        eligible_orders = []
+        eligible_orders: list[Order] = []
+        bracket_slots: dict[int, int] | None = None
         orders_this_bar_ids = self.orders.current_bar_ids
         for order in self.orders.pending[:]:
             if order._eligible_from is not None and (
@@ -699,9 +701,23 @@ class ExecutionEngine:
                     parent is None
                     or parent.status is not OrderStatus.FILLED
                     or parent._filled_bar_index is None
-                    or parent._filled_bar_index >= self.market.bar_index
                 ):
                     continue
+                if parent._filled_bar_index == self.market.bar_index and not (
+                    use_open and self.fill_engine.bracket_filled_at_open(parent)
+                ):
+                    continue
+                if broker.conditional_order_mode is ConditionalOrderMode.BAR_OHLC:
+                    if bracket_slots is None:
+                        bracket_slots = {}
+                    slot = bracket_slots.setdefault(
+                        order._bracket_parent_index, len(eligible_orders)
+                    )
+                    if slot < len(eligible_orders):
+                        eligible_orders[slot] = self.fill_engine.first_bracket_exit(
+                            eligible_orders[slot], order
+                        )
+                        continue
             eligible_orders.append(order)
         return eligible_orders
 
@@ -741,11 +757,12 @@ class ExecutionEngine:
             return True
         return False
 
-    def _cleanup_filled_orders(self, filled_orders: list) -> None:
+    def _cleanup_filled_orders(self, filled_orders: list, use_open: bool) -> None:
         filled_ids = {o.order_id for o in filled_orders}
         if filled_ids:
             self.orders.current_bar_ids.difference_update(filled_ids)
 
+        opening_exits: set[str] | None = None
         new_pending = []
         for order in self.orders.pending:
             if order.order_id in filled_ids or order.status in {
@@ -766,6 +783,15 @@ class ExecutionEngine:
                     order.cancellation_reason = f"bracket_entry_{parent.status.value.lower()}"
                     self.orders.current_bar_ids.discard(order.order_id)
                     continue
+                if (
+                    use_open
+                    and parent is not None
+                    and parent.order_id in filled_ids
+                    and self.fill_engine.bracket_filled_at_open(parent)
+                ):
+                    if opening_exits is None:
+                        opening_exits = set()
+                    opening_exits.add(order.order_id)
             new_pending.append(order)
         self.orders.pending[:] = new_pending
 
@@ -773,6 +799,11 @@ class ExecutionEngine:
             self.orders.current_bar[:] = [
                 o for o in self.orders.current_bar if o.order_id in self.orders.current_bar_ids
             ]
+
+        # The original queue was frozen before these entries filled. Only their
+        # children get a pass over the remaining bar, never other pending orders.
+        if opening_exits:
+            self.process_orders(use_open=True, order_ids=opening_exits)
 
     def _sort_orders_by_priority(self, orders: list, use_open: bool) -> list:
         """Sort orders using the configured cash-constrained priority."""

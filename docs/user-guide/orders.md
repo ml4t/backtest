@@ -251,10 +251,22 @@ if result is not None:
     entry_order, tp_order, sl_order = result
 ```
 
-The exit side follows the entry direction. Both legs wait for the entry to fill
-completely and are first eligible on the next market observation. Cancelling
-or rejecting the entry cancels both legs. A partial entry left by cancellation
-remains open and must be managed separately. A full exit fill cancels its sibling.
+The exit side follows the entry direction. Both exits wait for the full entry.
+In `NEXT_BAR` with `BAR_OHLC`, a market entry filled at an observed open can
+exit later in that bar. Other entries, including close and intrabar limit
+fills, wait until the next observation. This prevents an exit based on prices
+that may have traded before the entry.
+
+For OHLC brackets, an opening price at or beyond either exit takes precedence.
+A long with a stop at 95 and a target at 110 exits at 94 if the bar opens at
+94, even if it later reaches 110. If it opens at 112, the target fills at 112.
+When the range touches both levels and the open establishes neither came
+first, the stop wins at 95. A missing open cannot establish a gap. The same
+rules apply in reverse for shorts. These prices are before costs.
+
+Cancelling or rejecting the entry cancels both legs. A partial entry left by
+cancellation remains open and must be managed separately. Each partial exit
+reduces the sibling's available quantity. A full exit cancels its sibling.
 Price validation warns if an exit price is on the wrong side of the reference entry price.
 
 ## Order Lifecycle
