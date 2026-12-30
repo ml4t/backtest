@@ -363,13 +363,13 @@ class OrderBook:
                 or order.status is not OrderStatus.PENDING
             ):
                 continue
+            sibling = filled.parent_id is not None and order.parent_id == filled.parent_id
             if order._bracket_parent_index is not None:
                 parent = self.orders.bracket_entry(order)
                 if parent is None or parent.status is not OrderStatus.FILLED:
                     continue
-            elif order._risk_exit_reason is None:
+            elif not sibling and order._risk_exit_reason is None:
                 continue
-            sibling = filled.parent_id is not None and order.parent_id == filled.parent_id
             limit = min(remaining, sibling_remaining) if sibling else remaining
             if order.quantity <= limit:
                 continue

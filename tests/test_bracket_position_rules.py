@@ -185,3 +185,20 @@ def test_deferred_rule_exit_retires_bracket_before_regular_queue():
     )
     assert [(f.timestamp, f.price) for f in fills] == [(times[1], 100), (times[3], 91)]
     assert engine.broker.get_position("TEST") is None
+
+
+def test_shadow_flip_preserves_independent_market_orders_and_filled_history():
+    class Flip(ProtectedTrade):
+        def on_data(self, timestamp, data, context, broker):
+            super().on_data(timestamp, data, context, broker)
+            if self.row == 1:
+                self.batch = [broker.submit_order("TEST", qty) for qty in (1, -15, -2)]
+
+    strategy = Flip(1, [7])
+    _, engine, fills = _run(
+        strategy, [(0,), (0,), (0,), (0,)], next_bar_queue_shadow_validation=True
+    )
+    assert [f.quantity for f in fills] == [10, 1, 15, 2]
+    assert engine.broker.get_position("TEST").quantity == -6
+    assert all(order.status is OrderStatus.FILLED for order in strategy.batch)
+    assert all(order.status is OrderStatus.CANCELLED for order in strategy.brackets[0][1:])
