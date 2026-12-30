@@ -370,6 +370,8 @@ class FillEngine:
 
         order._stop_triggered = True
         order._stop_triggered_at = self.market.time
+        if order._bracket_parent_index is not None and self._observed_open(order.asset) is None:
+            return order.stop_price
         gap_price = self.check_gap_through(order.side, order.stop_price, bar_open)
         return gap_price if gap_price is not None else order.stop_price
 
@@ -479,6 +481,41 @@ class FillEngine:
                 return None
         return quote
 
+    def _observed_open(self, asset: str) -> float | None:
+        missing = self.market.unobserved_opens
+        if missing is not None and asset in missing:
+            return None
+        opening = self.market.opens.get(asset)
+        return opening if opening is not None and opening > 0 and isfinite(opening) else None
+
+    def bracket_filled_at_open(self, parent: Order) -> bool:
+        return (
+            self.broker.execution_mode is ExecutionMode.NEXT_BAR
+            and self.broker.conditional_order_mode is ConditionalOrderMode.BAR_OHLC
+            and parent.order_type is OrderType.MARKET
+            and self.get_fill_price_source(parent, use_open=True) is ExecutionPrice.OPEN
+            and self._observed_open(parent.asset) is not None
+        )
+
+    def first_bracket_exit(self, first: Order, second: Order) -> Order:
+        """Choose before fill validation so a losing stop never becomes triggered."""
+        target, stop = (first, second) if first.order_type is OrderType.LIMIT else (second, first)
+        if stop._stop_triggered:
+            return stop
+        opening = self._observed_open(target.asset)
+        if opening is not None and self.check_limit_fill(target, opening, opening) is not None:
+            return target
+        # With no earlier target at the open, an ambiguous range is stop-first.
+        extreme = self.market.lows if stop.side is OrderSide.SELL else self.market.highs
+        price = extreme.get(stop.asset, self.market.prices.get(stop.asset))
+        if (
+            price is not None
+            and stop.stop_price is not None
+            and self.check_gap_through(stop.side, stop.stop_price, price) is not None
+        ):
+            return stop
+        return target
+
     def _resting_limit_open(self, order: Order) -> float | None:
         if (
             self.broker.conditional_order_mode is not ConditionalOrderMode.BAR_OHLC
@@ -486,20 +523,12 @@ class FillEngine:
             or order._created_bar_index >= self.market.bar_index
         ):
             return None
-        missing = self.market.unobserved_opens
-        if missing is not None and order.asset in missing:
-            return None
-        opening = self.market.opens.get(order.asset)
-        if (
-            opening is not None
-            and opening > 0
-            and isfinite(opening)
-            and (
-                order.side is OrderSide.BUY
-                and opening < order.limit_price
-                or order.side is OrderSide.SELL
-                and opening > order.limit_price
-            )
+        opening = self._observed_open(order.asset)
+        if opening is not None and (
+            order.side is OrderSide.BUY
+            and opening < order.limit_price
+            or order.side is OrderSide.SELL
+            and opening > order.limit_price
         ):
             return opening
         return None

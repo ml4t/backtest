@@ -569,3 +569,163 @@ def test_clamped_limit_partial_remainder_cancellation_keeps_fees_and_volume_acco
     assert strategy.order.status is OrderStatus.CANCELLED
     assert engine.broker.get_position("TEST").quantity == direction * 6
     assert engine.broker.cash == pytest.approx(100000 - direction * 6 * (100 - direction) - 1)
+
+
+class _NextBarBracket(Strategy):
+    def __init__(self, direction, *, entry_limit=None):
+        self.direction = direction
+        self.entry_limit = entry_limit
+        self.orders = None
+
+    def on_data(self, timestamp, data, context, broker):
+        if self.orders is None:
+            self.orders = broker.submit_bracket(
+                "TEST",
+                10 * self.direction,
+                take_profit=100 + self.direction * 10,
+                stop_loss=100 - self.direction * 5,
+                entry_type=OrderType.MARKET if self.entry_limit is None else OrderType.LIMIT,
+                entry_limit=self.entry_limit,
+            )
+
+
+@pytest.mark.parametrize("ordering", [*FillOrdering, None])
+@pytest.mark.parametrize("direction", [1, -1])
+@pytest.mark.parametrize(
+    "exit_bar,open_move,best,worst,exit_move",
+    [
+        (1, 0, 1, -6, -5),
+        (1, 0, 11, -1, 10),
+        (1, 0, 11, -6, -5),
+        (2, 0, 11, -6, -5),
+        (2, -6, 11, -6, -6),
+        (2, 11, 11, -6, 11),
+        (2, 10, 11, -6, 10),
+    ],
+)
+def test_next_bar_bracket_respects_open_then_conservative_touch_order(
+    ordering, direction, exit_bar, open_move, best, worst, exit_move
+):
+    before = [100.0] * exit_bar
+    extremes = [100.0 + direction * move for move in (best, worst)]
+    times, feed = _feed(
+        before + [100.0 + direction * open_move],
+        before + [max(extremes)],
+        before + [min(extremes)],
+        before + [100.0],
+    )
+    strategy = _NextBarBracket(direction)
+    engine = Engine(
+        feed,
+        strategy,
+        BacktestConfig(
+            calendar=None,
+            initial_cash=100_000,
+            allow_short_selling=True,
+            allow_leverage=True,
+            fill_ordering=ordering or FillOrdering.EXIT_FIRST,
+            next_bar_queue_shadow_validation=ordering is None,
+            execution_mode=ExecutionMode.NEXT_BAR,
+            commission_type=CommissionType.PER_SHARE,
+            commission_per_share=0.1,
+        ),
+    )
+    result = engine.run()
+    entry, profit, stop = strategy.orders
+    winner, sibling = (stop, profit) if exit_move < 0 else (profit, stop)
+    assert [(f.order_id, f.timestamp, f.price) for f in result.fills] == [
+        (entry.order_id, times[1], 100),
+        (winner.order_id, times[exit_bar], 100 + direction * exit_move),
+    ]
+    assert sibling.status is OrderStatus.CANCELLED
+    assert engine.broker.get_position("TEST") is None
+    assert engine.broker.cash == pytest.approx(100_000 + 10 * exit_move - 2)
+
+
+@pytest.mark.parametrize(
+    "opening,source,limit",
+    [(100.0, ExecutionPrice.CLOSE, None), (100.0, None, 99.0), (None, None, None)],
+)
+def test_next_bar_bracket_cannot_use_range_before_entry(opening, source, limit):
+    times, feed = _feed(
+        [100.0, opening, 100.0], [100.0, 111.0, 111.0], [100.0, 94.0, 99.0], [100.0] * 3
+    )
+    strategy = _NextBarBracket(1, entry_limit=limit)
+    result = Engine(
+        feed,
+        strategy,
+        BacktestConfig(
+            calendar=None,
+            execution_mode=ExecutionMode.NEXT_BAR,
+            next_bar_execution_price=source,
+        ),
+    ).run()
+    entry, profit, stop = strategy.orders
+    assert [(f.order_id, f.timestamp) for f in result.fills] == [
+        (entry.order_id, times[1]),
+        (profit.order_id, times[2]),
+    ]
+    assert stop.status is OrderStatus.CANCELLED
+
+
+def test_next_bar_bracket_partial_target_leaves_only_remainder_for_stop():
+    times, feed = _feed(
+        [100.0] * 4,
+        [100.0, 100.0, 111.0, 100.0],
+        [100.0, 100.0, 100.0, 94.0],
+        [100.0] * 4,
+        volumes=[20, 20, 8, 20],
+    )
+    strategy = _NextBarBracket(1)
+    engine = Engine(
+        feed,
+        strategy,
+        BacktestConfig(
+            calendar=None, execution_mode=ExecutionMode.NEXT_BAR, allow_short_selling=True
+        ),
+        execution_limits=VolumeParticipationLimit(max_participation=0.5),
+    )
+    result = engine.run()
+    entry, profit, stop = strategy.orders
+    assert [(f.order_id, f.timestamp, f.quantity) for f in result.fills] == [
+        (entry.order_id, times[1], 10),
+        (profit.order_id, times[2], 4),
+        (stop.order_id, times[3], 6),
+    ]
+    assert engine.broker.get_position("TEST") is None
+
+
+def test_next_bar_bracket_missing_open_cannot_turn_close_into_gap():
+    times, feed = _feed(
+        [100.0, 100.0, None], [100.0, 100.0, 111.0], [100.0, 100.0, 90.0], [100.0, 100.0, 91.0]
+    )
+    strategy = _NextBarBracket(1)
+    result = Engine(
+        feed, strategy, BacktestConfig(calendar=None, execution_mode=ExecutionMode.NEXT_BAR)
+    ).run()
+    _, _, stop = strategy.orders
+    assert [(f.order_id, f.timestamp, f.price) for f in result.fills[1:]] == [
+        (stop.order_id, times[2], 95.0)
+    ]
+
+
+def test_next_bar_bracket_partial_parent_waits_for_last_opening_fill():
+    times, feed = _feed(
+        [100.0] * 3, [100.0, 111.0, 100.0], [100.0, 94.0, 94.0], [100.0] * 3, volumes=[20, 8, 20]
+    )
+    strategy = _NextBarBracket(1)
+    engine = Engine(
+        feed,
+        strategy,
+        BacktestConfig(calendar=None, execution_mode=ExecutionMode.NEXT_BAR),
+        execution_limits=VolumeParticipationLimit(max_participation=0.5),
+    )
+    result = engine.run()
+    entry, profit, stop = strategy.orders
+    assert [(f.order_id, f.timestamp, f.quantity) for f in result.fills] == [
+        (entry.order_id, times[1], 4),
+        (entry.order_id, times[2], 6),
+        (stop.order_id, times[2], 10),
+    ]
+    assert profit.status is OrderStatus.CANCELLED
+    assert engine.broker.get_position("TEST") is None

@@ -464,12 +464,19 @@ class FillExecutor:
                 self.market.bar_index, broker.settlement_delay, cash_change
             )
 
-        # Cancel sibling bracket orders on full fill
-        if order.parent_id and not is_partial:
-            for o in self.orders.pending[:]:
-                if o.parent_id == order.parent_id and o.order_id != order.order_id:
-                    o.status = OrderStatus.CANCELLED
-                    self.orders.pending.remove(o)
+        if order.parent_id:
+            for sibling in self.orders.pending[:]:
+                if sibling.parent_id != order.parent_id or sibling is order:
+                    continue
+                if is_partial:
+                    if order._bracket_parent_index is not None:
+                        sibling.quantity = min(sibling.quantity, remaining_quantity)
+                        if sibling.order_id in self.orders.partial_quantities:
+                            self.orders.partial_quantities[sibling.order_id] = sibling.quantity
+                else:
+                    sibling.status = OrderStatus.CANCELLED
+                    self.orders.partial_quantities.pop(sibling.order_id, None)
+                    self.orders.pending.remove(sibling)
 
         if self.journal.fill_snapshots is not None:
             state, holdings = broker._portfolio_snapshot(
