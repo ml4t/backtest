@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from ..config import ConditionalOrderMode, ExecutionPrice, LockNotionalUpdateMode, ShareType
 from ..models import AssetSlippage, estimate_commission
-from ..types import ExecutionMode, Order, OrderSide, OrderType
+from ..types import ExecutionMode, ExitReason, Order, OrderSide, OrderType
 from .shared import CASH_TOLERANCE, add_with_zero_cancellation
 from .state import MarketState, OrderState
 
@@ -496,6 +496,29 @@ class FillEngine:
             and self.get_fill_price_source(parent, use_open=True) is ExecutionPrice.OPEN
             and self._observed_open(parent.asset) is not None
         )
+
+    def protective_exit_priority(self, order: Order) -> tuple[int, float]:
+        """Opening crossings precede intrabar stops, then targets, nearest level first."""
+        target = order.order_type is OrderType.LIMIT or order._exit_reason is ExitReason.TAKE_PROFIT
+        level = (
+            order._risk_fill_price
+            if order._risk_exit_reason is not None
+            else (order.limit_price if target else order.stop_price)
+        )
+        if level is None:
+            return (3, 0.0)
+        opening = self._observed_open(order.asset)
+        rising = (order.side is OrderSide.SELL) == target
+        if order._stop_triggered or (
+            opening is not None and (opening >= level if rising else opening <= level)
+        ):
+            return (0, 0.0)
+        if order._bracket_parent_index is not None:
+            extreme = self.market.highs if rising else self.market.lows
+            price = extreme.get(order.asset, self.market.prices.get(order.asset))
+            if price is None or (price < level if rising else price > level):
+                return (4, 0.0)
+        return (2 if target else 1, level if rising else -level)
 
     def first_bracket_exit(self, first: Order, second: Order) -> Order:
         """Choose before fill validation so a losing stop never becomes triggered."""

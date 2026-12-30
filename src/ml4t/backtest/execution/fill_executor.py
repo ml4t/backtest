@@ -464,19 +464,13 @@ class FillExecutor:
                 self.market.bar_index, broker.settlement_delay, cash_change
             )
 
-        if order.parent_id:
-            for sibling in self.orders.pending[:]:
-                if sibling.parent_id != order.parent_id or sibling is order:
-                    continue
-                if is_partial:
-                    if order._bracket_parent_index is not None:
-                        sibling.quantity = min(sibling.quantity, remaining_quantity)
-                        if sibling.order_id in self.orders.partial_quantities:
-                            self.orders.partial_quantities[sibling.order_id] = sibling.quantity
-                else:
-                    sibling.status = OrderStatus.CANCELLED
-                    self.orders.partial_quantities.pop(sibling.order_id, None)
-                    self.orders.pending.remove(sibling)
+        if is_exit_fill and order.asset in self.orders.bracket_assets:
+            remaining = (
+                abs(position.quantity)
+                if position is not None and not _is_position_flip(old_quantity, position.quantity)
+                else 0.0
+            )
+            broker._reconcile_protection(order, remaining)
 
         if self.journal.fill_snapshots is not None:
             state, holdings = broker._portfolio_snapshot(
