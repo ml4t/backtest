@@ -520,3 +520,40 @@ def test_non_utc_event_timestamps_remain_feed_values() -> None:
     event_time = engine.lifecycle_dispatcher.invocations[2].event_time
     assert event_time is not None
     assert event_time == datetime(2026, 8, 3, tzinfo=UTC)
+
+
+def test_failed_partial_exit_restores_evicted_pnl_and_position() -> None:
+    class FailingExit(Strategy):
+        def on_data(self, timestamp, data, context, broker) -> None:
+            if not broker.fills:
+                broker.submit_order("SPY", 10)
+            elif len(broker.fills) < 3:
+                broker.submit_order("SPY", -1)
+            else:
+                self.before = broker.cash
+                broker.submit_order("SPY", -2)
+                assert broker.get_position("SPY").quantity == 6
+                assert list(broker.get_asset_stats("SPY").recent_pnls) == [2.0, -4.0]
+                raise RuntimeError("failed after exit")
+
+    strategy = FailingExit()
+    feed = prices(bars=4).with_columns(pl.Series("open", [100.0, 101.0, 102.0, 98.0]))
+    engine = Engine(
+        DataFeed(prices_df=feed),
+        strategy,
+        BacktestConfig(execution_mode=ExecutionMode.SAME_BAR, immediate_fill=True),
+    )
+    broker = engine.broker
+    broker.configure_stats(recent_window_size=2, enabled=True)
+
+    with pytest.raises(RuntimeError, match="failed after exit"):
+        engine.run()
+
+    stats = broker.get_asset_stats("SPY")
+    assert list(stats.recent_pnls) == [1.0, 2.0]
+    assert stats.recent_pnls.maxlen == 2
+    assert stats.total_trades == stats.total_wins == stats.recent_wins == 2
+    assert stats.total_realized_pnl == 3.0
+    assert broker.cash == strategy.before
+    assert broker.get_position("SPY").quantity == 8
+    assert len(broker.fills) == 3

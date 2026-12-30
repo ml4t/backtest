@@ -93,6 +93,16 @@ class OrderUpdate(TypedDict, total=False):
     trail_amount: float | None
 
 
+def _snapshot_asset_stats(stats: AssetTradingStats | None) -> AssetTradingStats | None:
+    if stats is None:
+        return None
+    history = stats.recent_pnls
+    # Preserve the window on eviction without recursively copying each immutable P&L.
+    if type(history) is deque and all(type(pnl) is float for pnl in history):
+        return copy.deepcopy(stats, {id(history): history.copy()})
+    return copy.deepcopy(stats)
+
+
 class Broker:
     """Broker interface - same for backtest and live trading."""
 
@@ -1185,7 +1195,9 @@ class Broker:
         )
         for asset_name in stats_assets:
             if asset_name not in state["asset_stats"]:
-                state["asset_stats"][asset_name] = copy.deepcopy(self._asset_stats.get(asset_name))
+                state["asset_stats"][asset_name] = _snapshot_asset_stats(
+                    self._asset_stats.get(asset_name)
+                )
         state["all_asset_stats"] = state["all_asset_stats"] or all_asset_stats
 
         if (
