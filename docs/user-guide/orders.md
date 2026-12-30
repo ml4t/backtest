@@ -269,6 +269,24 @@ cancellation remains open and must be managed separately. Each partial exit
 reduces the sibling's available quantity. A full exit cancels its sibling.
 Price validation warns if an exit price is on the wrong side of the reference entry price.
 
+### Combining a bracket with a position rule
+
+A bracket protects its entry. A [position rule](risk-management.md) applies to the
+whole position in that asset, which can include several entries. When a rule
+closes the position, the broker cancels the remaining exits of its filled
+brackets. They cannot sell a later purchase or open a short while flat.
+
+With the default OHLC stop pricing, a long entered at 100 with a bracket stop
+at 93 and a 5% position stop exits at 95 on a bar that opens at 101 and falls
+to 90. Move the bracket stop to 97 and it fires first. If the bar instead opens
+at 90, the gap price is 90 before costs. For shorts, the lower of two buy stops
+is reached first on a rise from below both levels.
+
+If a nearer bracket closes 10 shares of a 20-share position, a full-position
+stop can sell only the remaining 10. A volume limit can leave part of the
+position open. A second exit cannot reuse that event's allowance for the
+same shares.
+
 ## Order Lifecycle
 
 1. **Submitted** -- order is queued in the OrderBook

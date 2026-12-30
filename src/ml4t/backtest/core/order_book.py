@@ -211,8 +211,8 @@ class OrderBook:
 
         Immediate fill applies to same-bar market orders when the broker has
         immediate_fill enabled. Limit/stop orders still queue for later fill
-        checks. Risk exits (from evaluate_position_rules) are not submitted
-        through this path — they go through _process_orders() directly.
+        checks. A rule competing with a bracket must enter the same queue
+        so their relative trigger levels determine execution order.
         """
         broker = self.broker
         return (
@@ -221,6 +221,9 @@ class OrderBook:
             and broker.execution_mode is ExecutionMode.SAME_BAR
             and order.order_type is OrderType.MARKET
             and order.child_intent_id is None
+            and not (
+                order._risk_exit_reason is not None and order.asset in self.orders.bracket_assets
+            )
         )
 
     def _fill_immediately(self, order: Order) -> Order:
@@ -322,22 +325,68 @@ class OrderBook:
                 return True
         return False
 
+    def _mark_cancelled(self, order: Order, reason: str, timestamp: datetime | None) -> None:
+        order.status = OrderStatus.CANCELLED
+        order.cancelled_at = timestamp if timestamp is not None else self.market.time
+        order.cancellation_reason = reason
+        self.orders.partial_quantities.pop(order.order_id, None)
+
     def cancel_order(
         self, order_id: str, *, timestamp: datetime | None = None, reason: str = "user"
     ) -> bool:
         for order in self.orders.pending:
             if order.order_id == order_id:
-                order.status = OrderStatus.CANCELLED
-                order.cancelled_at = timestamp if timestamp is not None else self.market.time
-                order.cancellation_reason = reason
+                self._mark_cancelled(order, reason, timestamp)
                 self.orders.pending.remove(order)
-                self.orders.partial_quantities.pop(order_id, None)
                 if order._has_bracket_exits:
                     self.cancel_bracket_exits(
                         order_id, timestamp=timestamp, reason="bracket_entry_cancelled"
                     )
                 return True
         return False
+
+    def reconcile_protection(self, filled: Order, remaining: float) -> None:
+        """Retire protection for closed exposure and cap exits after reductions."""
+        deferred = self.risk.pending_exits.get(filled.asset)
+        if deferred is not None:
+            if not remaining:
+                del self.risk.pending_exits[filled.asset]
+            elif abs(deferred["quantity"]) > remaining:
+                deferred["quantity"] = remaining if deferred["quantity"] > 0 else -remaining
+
+        sibling_remaining = self.orders.partial_quantities.get(filled.order_id, 0.0)
+        cancelled = False
+        for order in self.orders.pending:
+            if (
+                order is filled
+                or order.asset != filled.asset
+                or order.status is not OrderStatus.PENDING
+            ):
+                continue
+            sibling = filled.parent_id is not None and order.parent_id == filled.parent_id
+            if order._bracket_parent_index is not None:
+                parent = self.orders.bracket_entry(order)
+                if parent is None or parent.status is not OrderStatus.FILLED:
+                    continue
+            elif not sibling and order._risk_exit_reason is None:
+                continue
+            limit = min(remaining, sibling_remaining) if sibling else remaining
+            if order.quantity <= limit:
+                continue
+            self.broker._capture_lifecycle_mutation(order_id=order.order_id)
+            if limit == 0:
+                reason = "bracket_sibling_filled" if sibling else "position_closed"
+                self._mark_cancelled(order, reason, self.market.time)
+                cancelled = True
+            else:
+                order.quantity = limit
+                if order.order_id in self.orders.partial_quantities:
+                    self.orders.partial_quantities[order.order_id] = limit
+
+        if cancelled:
+            self.orders.pending[:] = [
+                o for o in self.orders.pending if o.status is not OrderStatus.CANCELLED
+            ]
 
     def cancel_bracket_exits(
         self, entry_id: str, *, reason: str, timestamp: datetime | None = None

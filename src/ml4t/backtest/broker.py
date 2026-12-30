@@ -1231,6 +1231,9 @@ class Broker:
                 order.__dict__.update(copy.deepcopy(order_state))
         del self._order_state.orders[state["orders_length"] :]
         self._order_state.pending[:] = state["pending_orders"]
+        self._order_state.bracket_assets = OrderState.pending_bracket_assets(
+            self._order_state.pending
+        )
         self._order_state.counter = state["order_counter"]
         self._order_state.partial_quantities.clear()
         self._order_state.partial_quantities.update(state["partial_quantities"])
@@ -2559,6 +2562,7 @@ class Broker:
             return None
         tp.parent_id = entry.order_id
         tp._bracket_parent_index = entry_index
+        self._order_state.bracket_assets.add(asset)
 
         sl = self.submit_order(asset, exit_qty, exit_side, OrderType.STOP, stop_price=stop_loss)
         if sl is None:
@@ -2594,6 +2598,9 @@ class Broker:
             self.get_multiplier(order.asset)
         self._capture_lifecycle_mutation(order_id=order_id)
         return self._order_book.update_order(order_id, **kwargs)
+
+    def _reconcile_protection(self, filled: Order, remaining: float) -> None:
+        self._order_book.reconcile_protection(filled, remaining)
 
     def cancel_order(self, order_id: str) -> bool:
         """Cancel a pending order.

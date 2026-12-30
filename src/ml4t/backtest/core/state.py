@@ -50,6 +50,11 @@ class OrderState:
     filled_this_bar: set[str] = field(default_factory=set)
     volume_consumed_by_asset: dict[str, float] = field(default_factory=dict)
     control_counts: dict[tuple[str, date], int] = field(default_factory=dict)
+    bracket_assets: set[str] = field(default_factory=set)
+
+    @staticmethod
+    def pending_bracket_assets(pending: list[Order]) -> set[str]:
+        return {order.asset for order in pending if order._bracket_parent_index is not None}
 
     def bracket_entry(self, child: Order) -> Order | None:
         # The order journal is append-only except when a transaction rolls back its own tail.

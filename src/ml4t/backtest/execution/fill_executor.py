@@ -464,19 +464,15 @@ class FillExecutor:
                 self.market.bar_index, broker.settlement_delay, cash_change
             )
 
-        if order.parent_id:
-            for sibling in self.orders.pending[:]:
-                if sibling.parent_id != order.parent_id or sibling is order:
-                    continue
-                if is_partial:
-                    if order._bracket_parent_index is not None:
-                        sibling.quantity = min(sibling.quantity, remaining_quantity)
-                        if sibling.order_id in self.orders.partial_quantities:
-                            self.orders.partial_quantities[sibling.order_id] = sibling.quantity
-                else:
-                    sibling.status = OrderStatus.CANCELLED
-                    self.orders.partial_quantities.pop(sibling.order_id, None)
-                    self.orders.pending.remove(sibling)
+        if order.parent_id is not None or (
+            is_exit_fill and order.asset in self.orders.bracket_assets
+        ):
+            remaining = (
+                abs(position.quantity)
+                if position is not None and not _is_position_flip(old_quantity, position.quantity)
+                else 0.0
+            )
+            broker._reconcile_protection(order, remaining)
 
         if self.journal.fill_snapshots is not None:
             state, holdings = broker._portfolio_snapshot(
@@ -1120,11 +1116,24 @@ class FillExecutor:
         )
         self.risk.positions_created_this_bar.add(order.asset)
 
-        # Cancel all other pending orders for this asset
+        # The shadow queue validates independent market orders as a sequence.
+        # A reversal retires stale protection, not later legs of that sequence.
         for pending_order in list(self.orders.pending):
-            if pending_order.asset == order.asset and pending_order.order_id != order.order_id:
-                pending_order.status = OrderStatus.CANCELLED
-                self.orders.pending.remove(pending_order)
+            if (
+                pending_order.asset != order.asset
+                or pending_order is order
+                or pending_order.status is not OrderStatus.PENDING
+            ):
+                continue
+            if (
+                broker.next_bar_queue_shadow_validation
+                and pending_order.order_type is OrderType.MARKET
+                and pending_order._risk_exit_reason is None
+                and pending_order.parent_id is None
+            ):
+                continue
+            pending_order.status = OrderStatus.CANCELLED
+            self.orders.pending.remove(pending_order)
 
         return total_commission
 

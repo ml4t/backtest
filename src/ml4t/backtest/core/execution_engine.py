@@ -245,8 +245,16 @@ class ExecutionEngine:
                 continue
 
             validation_price = self.market.prices.get(order.asset, fill_price)
+            preview = order
+            if order._risk_exit_reason is not None and order.asset in self.orders.bracket_assets:
+                # An earlier bracket in this queue may already cover part of the rule.
+                position = shadow_positions.get(order.asset)
+                if position is None:
+                    continue
+                preview = copy.copy(order)
+                preview.quantity = min(order.quantity, abs(position.quantity))
             valid, rejection_reason, rejection_code = self._validate_shadow_queue_order(
-                order=order,
+                order=preview,
                 validation_price=validation_price,
                 shadow_cash=shadow_cash,
                 shadow_positions=shadow_positions,
@@ -260,13 +268,15 @@ class ExecutionEngine:
 
             accepted_orders.append((order, fill_price))
             shadow_cash = self._commit_shadow_queue_fill(
-                order=order,
+                order=preview,
                 fill_price=fill_price,
                 shadow_cash=shadow_cash,
                 shadow_positions=shadow_positions,
             )
 
         for order, fill_price in accepted_orders:
+            if order.status is not OrderStatus.PENDING:
+                continue
             if not fill.constrain_locked_short_cover(order, fill_price):
                 continue
             fully_filled = fill.execute_fill(order, fill_price, use_open=use_open)
@@ -465,6 +475,8 @@ class ExecutionEngine:
             include_orders_this_bar=include_orders_this_bar,
         )
         ordered = self._sort_orders_by_priority(eligible_orders, use_open=use_open)
+        if self.orders.bracket_assets and self.broker.entry_order_priority.value != "submission":
+            self._order_competing_exits(ordered)
         filled_orders: list[Order] = []
         for order in ordered:
             self._process_single_order(order, use_open, filled_orders)
@@ -719,7 +731,34 @@ class ExecutionEngine:
                         )
                         continue
             eligible_orders.append(order)
+        if bracket_slots:
+            self._order_competing_exits(eligible_orders)
         return eligible_orders
+
+    def _order_competing_exits(self, orders: list[Order]) -> None:
+        """Preserve unrelated queue slots when two protections cover the same asset."""
+        slots: dict[str, list[int]] = {}
+        for index, order in enumerate(orders):
+            if order._bracket_parent_index is not None or order._risk_exit_reason is not None:
+                slots.setdefault(order.asset, []).append(index)
+        deferred = set()
+        for asset, indices in slots.items():
+            if len(indices) < 2 or asset not in self.orders.bracket_assets:
+                continue
+            exits = [orders[i] for i in indices]
+            if not any(o._risk_exit_reason is not None for o in exits):
+                continue
+            position = self.account.positions.get(asset)
+            remaining = abs(position.quantity) if position is not None else 0.0
+            exits.sort(key=self.fill_engine.protective_exit_priority)
+            for index, order in zip(indices, exits, strict=True):
+                orders[index] = order
+                # One event cannot consume a second volume allowance for the same shares.
+                if remaining <= 0:
+                    deferred.add(index)
+                remaining -= order.quantity
+        if deferred:
+            orders[:] = [o for i, o in enumerate(orders) if i not in deferred]
 
     def _passes_simple_cash_check(self, order, fill_price: float) -> bool:
         broker = self.broker
@@ -794,6 +833,8 @@ class ExecutionEngine:
                     opening_exits.add(order.order_id)
             new_pending.append(order)
         self.orders.pending[:] = new_pending
+        if self.orders.bracket_assets:
+            self.orders.bracket_assets = OrderState.pending_bracket_assets(new_pending)
 
         if self.orders.current_bar:
             self.orders.current_bar[:] = [
